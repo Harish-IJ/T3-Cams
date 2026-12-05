@@ -7,21 +7,26 @@ import { Button } from "../components/ui/button";
 import { SharedTooltipTrigger } from "../components/ui/shared-tooltip";
 import { shortcutLabelForCommand } from "../keybindings";
 import { primaryServerKeybindingsAtom } from "../state/server";
+import { warnIfPastSoftLimit } from "./camsActions";
 import { splitFromThread } from "./camsCommands";
-import { warnIfPastSoftLimit } from "./camsSoftLimit";
 import { useOpenCam, useOpenCamsId } from "./camsRoute";
 import type { SplitSide } from "./camsTree";
+import { useCamsSupported } from "./camsViewport";
 
 export interface CamsSplitButtonsProps {
   readonly threadRef: ScopedThreadRef;
-  readonly title: string;
 }
 
-export function CamsSplitButtons({ threadRef, title }: CamsSplitButtonsProps) {
+export function CamsSplitButtons({ threadRef }: CamsSplitButtonsProps) {
+  const camsSupported = useCamsSupported();
   const gt = useGT();
   const openCamsId = useOpenCamsId();
   const openCam = useOpenCam();
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
+
+  if (!camsSupported) {
+    return null;
+  }
 
   const splitRightShortcut = shortcutLabelForCommand(keybindings, "cams.splitRight");
   const splitDownShortcut = shortcutLabelForCommand(keybindings, "cams.splitDown");
@@ -31,13 +36,12 @@ export function CamsSplitButtons({ threadRef, title }: CamsSplitButtonsProps) {
   const handleSplit = (side: SplitSide) => {
     const { camsId, focusCamId, camCount } = splitFromThread({
       threadRef,
-      title,
       openCamsId,
       side,
       now: Date.now(),
     });
     warnIfPastSoftLimit(camCount);
-    openCam(camsId, focusCamId);
+    void openCam(camsId, focusCamId);
   };
 
   return (

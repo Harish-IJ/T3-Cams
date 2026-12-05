@@ -1,8 +1,10 @@
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import type { ScopedThreadRef } from "@t3tools/contracts";
 
+import { isCommandPaletteOpen } from "../commandPaletteBus";
 import { type CommandHandler, registerCommands } from "../shortcuts/dispatcher";
-import { CAMS_SOFT_LIMIT, useCamsStore } from "./camsStore";
+import { closeCamWithNavigation } from "./camsActions";
+import { useCamsStore } from "./camsStore";
 import {
   type FocusDirection,
   type SplitSide,
@@ -10,10 +12,10 @@ import {
   listCams,
   neighborCam,
 } from "./camsTree";
+import { isCamsViewportSupported } from "./camsViewport";
 
 export function splitFromThread(input: {
   readonly threadRef: ScopedThreadRef;
-  readonly title: string;
   readonly openCamsId: string | null;
   readonly side: SplitSide;
   readonly now: number;
@@ -50,62 +52,56 @@ export function splitFromThread(input: {
 
 export interface RegisterCamsCommandsOptions {
   readonly getOpen: () => { camsId: string; focusedCamId: string } | null;
-  readonly getActiveThread: () => { threadRef: ScopedThreadRef; title: string } | null;
+  readonly getActiveThread: () => ScopedThreadRef | null;
   readonly openCam: (camsId: string, camId?: string) => void | Promise<void>;
-  readonly exitCams: (threadRef: ScopedThreadRef) => void;
+  readonly navigateToCam: (
+    threadRef: ScopedThreadRef,
+    camsId: string | null,
+  ) => void | Promise<void>;
   readonly onSoftLimit?: (count: number) => void;
 }
 
 export function registerCamsCommands(options: RegisterCamsCommandsOptions): () => void {
+  const guard = (): boolean => isCamsViewportSupported() && !isCommandPaletteOpen();
+
   const split =
     (side: SplitSide): CommandHandler =>
     (event) => {
-      const active = options.getActiveThread();
-      if (!active) return false;
+      if (!guard()) return false;
+      const activeThreadRef = options.getActiveThread();
+      if (!activeThreadRef) return false;
       event.preventDefault();
       const open = options.getOpen();
       const result = splitFromThread({
-        threadRef: active.threadRef,
-        title: active.title,
+        threadRef: activeThreadRef,
         openCamsId: open?.camsId ?? null,
         side,
         now: Date.now(),
       });
-      if (result.camCount > CAMS_SOFT_LIMIT) {
-        options.onSoftLimit?.(result.camCount);
-      }
-      options.openCam(result.camsId, result.focusCamId);
+      options.onSoftLimit?.(result.camCount);
+      void options.openCam(result.camsId, result.focusCamId);
     };
 
   const focusDirection =
     (direction: FocusDirection): CommandHandler =>
     (event) => {
+      if (!guard()) return false;
       const open = options.getOpen();
       if (!open) return false;
       const entry = useCamsStore.getState().cams[open.camsId];
       if (!entry) return false;
+      const nextCamId = neighborCam(entry.root, open.focusedCamId, direction, {
+        onlyThreaded: true,
+      });
+      if (nextCamId === null) return false;
       event.preventDefault();
-      const camsById = new Map(listCams(entry.root).map((cam) => [cam.id, cam]));
-      const visited = new Set<string>([open.focusedCamId]);
-      let cursor = open.focusedCamId;
-      while (true) {
-        const nextCamId = neighborCam(entry.root, cursor, direction);
-        if (nextCamId === null || visited.has(nextCamId)) {
-          return;
-        }
-        visited.add(nextCamId);
-        const nextCam = camsById.get(nextCamId);
-        if (nextCam && nextCam.threadRef !== null) {
-          options.openCam(open.camsId, nextCamId);
-          return;
-        }
-        cursor = nextCamId;
-      }
+      void options.openCam(open.camsId, nextCamId);
     };
 
   const focusCycle =
     (step: 1 | -1): CommandHandler =>
     (event) => {
+      if (!guard()) return false;
       const open = options.getOpen();
       if (!open) return false;
       const entry = useCamsStore.getState().cams[open.camsId];
@@ -118,43 +114,39 @@ export function registerCamsCommands(options: RegisterCamsCommandsOptions): () =
         currentIndex === -1 ? 0 : (currentIndex + step + threaded.length) % threaded.length;
       const nextCam = threaded[nextIndex];
       if (nextCam) {
-        options.openCam(open.camsId, nextCam.id);
+        void options.openCam(open.camsId, nextCam.id);
       }
     };
 
   const closeFocusedCam: CommandHandler = (event) => {
-    const open = options.getOpen();
-    if (!open) return false;
-    const beforeEntry = useCamsStore.getState().cams[open.camsId];
-    if (!beforeEntry) return false;
-    event.preventDefault();
-    const allCams = listCams(beforeEntry.root);
-    const beforeCam = allCams.find((cam) => cam.id === open.focusedCamId);
-    const nextThreaded =
-      allCams.find((cam) => cam.id !== open.focusedCamId && cam.threadRef !== null) ?? null;
-    const active = options.getActiveThread();
-    if (nextThreaded === null) {
-      useCamsStore.getState().closeCam(open.camsId, open.focusedCamId, Date.now());
-      const fallbackRef = beforeCam?.threadRef ?? active?.threadRef ?? null;
-      if (fallbackRef) {
-        options.exitCams(fallbackRef);
-      }
-      return;
-    }
-    void Promise.resolve(options.openCam(open.camsId, nextThreaded.id)).then(() => {
-      useCamsStore.getState().closeCam(open.camsId, open.focusedCamId, Date.now());
-    });
-  };
-
-  const toggleMaximize: CommandHandler = (event) => {
+    if (!guard()) return false;
     const open = options.getOpen();
     if (!open) return false;
     const entry = useCamsStore.getState().cams[open.camsId];
     if (!entry) return false;
-    const cam = listCams(entry.root).find((candidate) => candidate.id === open.focusedCamId);
+    event.preventDefault();
+    closeCamWithNavigation({
+      camsId: open.camsId,
+      camId: open.focusedCamId,
+      focused: true,
+      fallbackRef: options.getActiveThread(),
+      navigateToCam: options.navigateToCam,
+    });
+  };
+
+  const toggleMaximize: CommandHandler = (event) => {
+    if (!guard()) return false;
+    const open = options.getOpen();
+    if (!open) return false;
+    const entry = useCamsStore.getState().cams[open.camsId];
+    if (!entry) return false;
+    const cams = listCams(entry.root);
+    if (cams.length <= 1 && entry.maximizedCamId === null) return false;
+    const targetCamId = entry.maximizedCamId ?? open.focusedCamId;
+    const cam = cams.find((candidate) => candidate.id === targetCamId);
     if (!cam) return false;
     event.preventDefault();
-    useCamsStore.getState().toggleCamMaximized(open.camsId, open.focusedCamId);
+    useCamsStore.getState().toggleCamMaximized(open.camsId, targetCamId);
   };
 
   return registerCommands({

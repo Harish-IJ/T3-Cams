@@ -57,10 +57,9 @@ import { useCopyToClipboard } from "./useCopyToClipboard";
 import { useNewThreadHandler } from "./useHandleNewThread";
 import { useClientSettings } from "./useSettings";
 import { canTurnThreadIntoProject, useThreadActions } from "./useThreadActions";
-import { warnIfPastSoftLimit } from "../cams/camsSoftLimit";
-import { camThreadLink } from "../cams/camsRoute";
-import { firstThreadOf, useCamsStore } from "../cams/camsStore";
-import { listCams } from "../cams/camsTree";
+import { listCamsMenuTargets, runCamsThreadAction } from "../cams/camsActions";
+import { openCamWithNavigate } from "../cams/camsRoute";
+import { isCamsViewportSupported } from "../cams/camsViewport";
 
 function failureToast(title: string, error: unknown) {
   toastManager.add(
@@ -141,11 +140,7 @@ export function useThreadActionMenu(input: {
     };
     const isRegeneratingTitle = thread.titleRegeneration != null;
     const snoozePresets = resolveSnoozePresets(now, timestampFormat, threadRef.environmentId);
-    const camsState = useCamsStore.getState();
-    const camsList = camsState.order.flatMap((id) => {
-      const entry = camsState.cams[id];
-      return entry ? [{ id: entry.id, name: entry.name }] : [];
-    });
+    const camsList = isCamsViewportSupported() ? listCamsMenuTargets() : undefined;
     const items = buildThreadActionMenuItems({
       canOperate: readEnvironmentScope(threadRef.environmentId, AuthOrchestrationOperateScope),
       canTriage: threadTriagePermitted(threadRef.environmentId),
@@ -188,30 +183,14 @@ export function useThreadActionMenu(input: {
         );
         return;
       }
-      if (action === "cams-new") {
-        const { camsId } = useCamsStore.getState().createCams(threadRef, undefined, Date.now());
-        void router.navigate(camThreadLink(threadRef, camsId));
-        return;
-      }
-      if (action.startsWith("cams-add:")) {
-        const targetCamsId = action.slice("cams-add:".length);
-        const store = useCamsStore.getState();
-        const targetCams = store.cams[targetCamsId];
-        if (!targetCams) return;
-        const { camId, existed } = store.addCam(
-          targetCamsId,
-          { threadRef, nextTo: targetCams.lastFocusedCamId, side: "right" },
-          Date.now(),
-        );
-        if (!camId) return;
-        const updated = useCamsStore.getState().cams[targetCamsId];
-        if (!updated) return;
-        if (!existed) {
-          warnIfPastSoftLimit(listCams(updated.root).length);
-        }
-        const focusedCam = listCams(updated.root).find((candidate) => candidate.id === camId);
-        const targetRef = focusedCam?.threadRef ?? firstThreadOf(updated) ?? threadRef;
-        void router.navigate(camThreadLink(targetRef, targetCamsId));
+      if (
+        runCamsThreadAction({
+          action,
+          threadRef,
+          openCam: (camsId, camId) =>
+            openCamWithNavigate((opts) => router.navigate(opts), camsId, camId),
+        })
+      ) {
         return;
       }
       if (action.startsWith("snooze:")) {

@@ -4,6 +4,7 @@ import {
   scopeThreadRef,
 } from "@t3tools/client-runtime/environment";
 import {
+  AuthOrchestrationOperateScope,
   DEFAULT_SERVER_SETTINGS,
   type EnvironmentId,
   type ScopedThreadRef,
@@ -12,7 +13,7 @@ import {
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import { T, useGT } from "gt-react";
 import { PlusIcon } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { Button } from "../components/ui/button";
 import { useHandleNewThread } from "../hooks/useHandleNewThread";
@@ -21,12 +22,14 @@ import { resolveProjectDefaultProviderModelSelection } from "../providerInstance
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { useProject, useQuietThreadShell, useVisibleThreadShells } from "../state/entities";
 import { environmentServerConfigsAtom } from "../state/server";
+import { useEnvironmentScopeDenied } from "../state/session";
 import { threadEnvironment } from "../state/threads";
 import { useOrchestrationCommand } from "../state/use-orchestration-command";
 import { DEFAULT_INTERACTION_MODE, DEFAULT_RUNTIME_MODE } from "../types";
+import { assignThreadToCam } from "./camsActions";
 import { useOpenCam } from "./camsRoute";
 import { useCamsStore } from "./camsStore";
-import { findCamByThread, listCams } from "./camsTree";
+import { listCams } from "./camsTree";
 
 const MAX_RECENT_THREADS = 8;
 const THREAD_SHELL_WAIT_TIMEOUT_MS = 2_000;
@@ -35,35 +38,42 @@ function waitForThreadShell(
   environmentId: EnvironmentId,
   threadId: ThreadId,
   sequence: number,
-): Promise<void> {
+  signal: AbortSignal,
+): Promise<boolean> {
+  if (signal.aborted) {
+    return Promise.resolve(false);
+  }
   const snapshotAtom = threadEnvironment.snapshotAtom(environmentId);
   const current = appAtomRegistry.get(snapshotAtom);
   if (
-    current === null ||
-    current.snapshotSequence >= sequence ||
-    current.threads.some((thread) => thread.id === threadId)
+    current !== null &&
+    (current.snapshotSequence >= sequence ||
+      current.threads.some((thread) => thread.id === threadId))
   ) {
-    return Promise.resolve();
+    return Promise.resolve(true);
   }
   return new Promise((resolve) => {
     let settled = false;
-    const finish = () => {
+    const finish = (ready: boolean) => {
       if (settled) return;
       settled = true;
       unsubscribe();
+      signal.removeEventListener("abort", onAbort);
       window.clearTimeout(timer);
-      resolve();
+      resolve(ready);
     };
+    const onAbort = () => finish(false);
+    signal.addEventListener("abort", onAbort, { once: true });
     const unsubscribe = appAtomRegistry.subscribe(snapshotAtom, (snapshot) => {
       if (
-        snapshot === null ||
-        snapshot.snapshotSequence >= sequence ||
-        snapshot.threads.some((thread) => thread.id === threadId)
+        snapshot !== null &&
+        (snapshot.snapshotSequence >= sequence ||
+          snapshot.threads.some((thread) => thread.id === threadId))
       ) {
-        finish();
+        finish(true);
       }
     });
-    const timer = window.setTimeout(finish, THREAD_SHELL_WAIT_TIMEOUT_MS);
+    const timer = window.setTimeout(() => finish(!signal.aborted), THREAD_SHELL_WAIT_TIMEOUT_MS);
   });
 }
 
@@ -76,6 +86,7 @@ export interface EmptyCamProps {
 export function EmptyCam({ camsId, camId, focusedThreadRef }: EmptyCamProps) {
   const gt = useGT();
   const [creating, setCreating] = useState(false);
+  const createAbortRef = useRef<AbortController | null>(null);
   const openCam = useOpenCam();
   const visibleThreads = useVisibleThreadShells();
   const focusedShell = useQuietThreadShell(focusedThreadRef);
@@ -84,10 +95,21 @@ export function EmptyCam({ camsId, camId, focusedThreadRef }: EmptyCamProps) {
     reportFailure: false,
   });
 
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- aborts any in-flight thread shell wait if the empty cam unmounts
+  useEffect(() => {
+    return () => {
+      createAbortRef.current?.abort();
+    };
+  }, []);
+
   const targetProjectRef = focusedShell
     ? scopeProjectRef(focusedShell.environmentId, focusedShell.projectId)
     : defaultProjectRef;
   const targetProject = useProject(targetProjectRef);
+  const canCreateThread = !useEnvironmentScopeDenied(
+    targetProjectRef?.environmentId ?? null,
+    AuthOrchestrationOperateScope,
+  );
 
   const camsEntry = useCamsStore((state) => state.cams[camsId]);
   const existingKeys = new Set(
@@ -107,15 +129,12 @@ export function EmptyCam({ camsId, camId, focusedThreadRef }: EmptyCamProps) {
     .slice(0, MAX_RECENT_THREADS);
 
   const assignThread = (ref: ScopedThreadRef) => {
-    useCamsStore.getState().setCamThread(camsId, camId, ref);
-    const updated = useCamsStore.getState().cams[camsId];
-    const targetCamId =
-      (updated ? findCamByThread(updated.root, scopedThreadKey(ref))?.id : null) ?? camId;
-    void openCam(camsId, targetCamId);
+    createAbortRef.current?.abort();
+    assignThreadToCam({ camsId, camId, threadRef: ref, openCam });
   };
 
-  const runCreateNewThread = async () => {
-    if (!targetProjectRef) return;
+  const runCreateNewThread = async (controller: AbortController) => {
+    if (!targetProjectRef || !canCreateThread) return;
     const serverConfig = appAtomRegistry
       .get(environmentServerConfigsAtom)
       .get(targetProjectRef.environmentId);
@@ -154,20 +173,40 @@ export function EmptyCam({ camsId, camId, focusedThreadRef }: EmptyCamProps) {
         },
       });
       if (result._tag === "Success") {
-        await waitForThreadShell(targetProjectRef.environmentId, threadId, result.value.sequence);
+        const stillActive = await waitForThreadShell(
+          targetProjectRef.environmentId,
+          threadId,
+          result.value.sequence,
+          controller.signal,
+        );
+        if (!stillActive || controller.signal.aborted) return;
+        const latestCams = useCamsStore.getState().cams[camsId];
+        const stillEmpty =
+          latestCams !== undefined &&
+          listCams(latestCams.root).some(
+            (candidate) => candidate.id === camId && candidate.threadRef === null,
+          );
+        if (!stillEmpty) return;
         assignThread(scopeThreadRef(targetProjectRef.environmentId, threadId));
         return;
       }
     }
 
+    if (controller.signal.aborted) return;
     await handleNewThread(targetProjectRef);
   };
 
   const handleCreateNewThread = () => {
-    if (!targetProjectRef || creating) return;
+    if (!targetProjectRef || !canCreateThread || creating) return;
+    createAbortRef.current?.abort();
+    const controller = new AbortController();
+    createAbortRef.current = controller;
     setCreating(true);
-    void runCreateNewThread().finally(() => {
-      setCreating(false);
+    void runCreateNewThread(controller).finally(() => {
+      if (createAbortRef.current === controller) {
+        createAbortRef.current = null;
+        setCreating(false);
+      }
     });
   };
 
@@ -183,7 +222,7 @@ export function EmptyCam({ camsId, camId, focusedThreadRef }: EmptyCamProps) {
         <Button
           variant="outline"
           size="sm"
-          disabled={targetProjectRef === null || creating}
+          disabled={targetProjectRef === null || !canCreateThread || creating}
           onClick={handleCreateNewThread}
         >
           <PlusIcon />
@@ -203,8 +242,9 @@ export function EmptyCam({ camsId, camId, focusedThreadRef }: EmptyCamProps) {
                 <li key={scopedThreadKey(ref)}>
                   <button
                     type="button"
+                    disabled={creating}
                     onClick={() => assignThread(ref)}
-                    className="flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs text-foreground transition-colors hover:bg-accent/60 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                    className="flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs text-foreground transition-colors hover:bg-accent/60 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50"
                   >
                     <span className="min-w-0 flex-1 truncate">{thread.title}</span>
                   </button>

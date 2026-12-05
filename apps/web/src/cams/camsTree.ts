@@ -24,7 +24,7 @@ export type FocusDirection = "left" | "right" | "up" | "down";
 export type CamDropSide = "left" | "right" | "top" | "bottom";
 export type CamDropPosition = CamDropSide | "center";
 
-export interface CamRect {
+interface CamRect {
   readonly x: number;
   readonly y: number;
   readonly w: number;
@@ -48,7 +48,7 @@ function normalizeSizes(sizes: ReadonlyArray<number>): ReadonlyArray<number> {
   return sizes.map((size) => ((Number.isFinite(size) && size > 0 ? size : 0) / total) * 100);
 }
 
-function normalizeNode(node: CamNode): CamNode {
+export function normalizeNode(node: CamNode): CamNode {
   if (node.kind === "cam") {
     return node;
   }
@@ -97,31 +97,36 @@ export function newCamLeaf(threadRef: ScopedThreadRef | null, color?: CamColor):
   };
 }
 
-export function splitCam(root: CamNode, camId: string, side: SplitSide, leaf: CamLeaf): CamNode {
-  const direction: CamSplit["direction"] = side === "right" ? "row" : "column";
-
+function insertNextToCam(
+  root: CamNode,
+  targetCamId: string,
+  direction: CamSplit["direction"],
+  insertBefore: boolean,
+  leaf: CamLeaf,
+): CamNode {
   const visit = (node: CamNode): CamNode => {
     if (node.kind === "cam") {
-      if (node.id !== camId) {
+      if (node.id !== targetCamId) {
         return node;
       }
       return {
         kind: "split",
         id: randomUUID(),
         direction,
-        children: [node, leaf],
+        children: insertBefore ? [leaf, node] : [node, leaf],
         sizes: [50, 50],
       };
     }
 
     const directIndex = node.children.findIndex(
-      (child) => child.kind === "cam" && child.id === camId,
+      (child) => child.kind === "cam" && child.id === targetCamId,
     );
     if (directIndex !== -1 && node.direction === direction) {
+      const insertIndex = insertBefore ? directIndex : directIndex + 1;
       const nextChildren = [
-        ...node.children.slice(0, directIndex + 1),
+        ...node.children.slice(0, insertIndex),
         leaf,
-        ...node.children.slice(directIndex + 1),
+        ...node.children.slice(insertIndex),
       ];
       return {
         kind: "split",
@@ -132,16 +137,30 @@ export function splitCam(root: CamNode, camId: string, side: SplitSide, leaf: Ca
       };
     }
 
+    let changed = false;
+    const nextChildren = node.children.map((child) => {
+      const next = visit(child);
+      if (next !== child) changed = true;
+      return next;
+    });
+    if (!changed) return node;
+
     return {
       kind: "split",
       id: node.id,
       direction: node.direction,
-      children: node.children.map(visit),
+      children: nextChildren,
       sizes: [...node.sizes],
     };
   };
 
-  return normalizeNode(visit(root));
+  const next = visit(root);
+  return next === root ? root : normalizeNode(next);
+}
+
+export function splitCam(root: CamNode, camId: string, side: SplitSide, leaf: CamLeaf): CamNode {
+  const direction: CamSplit["direction"] = side === "right" ? "row" : "column";
+  return insertNextToCam(root, camId, direction, false, leaf);
 }
 
 export function moveCam(
@@ -168,10 +187,13 @@ export function moveCam(
         if (node.id === targetCamId) return sourceLeaf;
         return node;
       }
-      return {
-        ...node,
-        children: node.children.map(swap),
-      };
+      let changed = false;
+      const children = node.children.map((child) => {
+        const next = swap(child);
+        if (next !== child) changed = true;
+        return next;
+      });
+      return changed ? { ...node, children } : node;
     };
     return swap(root);
   }
@@ -184,50 +206,7 @@ export function moveCam(
   const direction: CamSplit["direction"] =
     position === "left" || position === "right" ? "row" : "column";
   const insertBefore = position === "left" || position === "top";
-
-  const visit = (node: CamNode): CamNode => {
-    if (node.kind === "cam") {
-      if (node.id !== targetCamId) {
-        return node;
-      }
-      return {
-        kind: "split",
-        id: randomUUID(),
-        direction,
-        children: insertBefore ? [sourceLeaf, node] : [node, sourceLeaf],
-        sizes: [50, 50],
-      };
-    }
-
-    const directIndex = node.children.findIndex(
-      (child) => child.kind === "cam" && child.id === targetCamId,
-    );
-    if (directIndex !== -1 && node.direction === direction) {
-      const insertIndex = insertBefore ? directIndex : directIndex + 1;
-      const nextChildren = [
-        ...node.children.slice(0, insertIndex),
-        sourceLeaf,
-        ...node.children.slice(insertIndex),
-      ];
-      return {
-        kind: "split",
-        id: node.id,
-        direction: node.direction,
-        children: nextChildren,
-        sizes: normalizeSizes(nextChildren.map(() => 1)),
-      };
-    }
-
-    return {
-      kind: "split",
-      id: node.id,
-      direction: node.direction,
-      children: node.children.map(visit),
-      sizes: [...node.sizes],
-    };
-  };
-
-  return normalizeNode(visit(remaining));
+  return insertNextToCam(remaining, targetCamId, direction, insertBefore, sourceLeaf);
 }
 
 export function moveCamToEdge(root: CamNode, sourceCamId: string, side: CamDropSide): CamNode {
@@ -237,13 +216,20 @@ export function moveCamToEdge(root: CamNode, sourceCamId: string, side: CamDropS
     return root;
   }
 
+  const direction: CamSplit["direction"] = side === "left" || side === "right" ? "row" : "column";
+  const insertBefore = side === "left" || side === "top";
+
+  if (root.kind === "split" && root.direction === direction) {
+    const edgeChild = insertBefore ? root.children[0] : root.children[root.children.length - 1];
+    if (edgeChild?.kind === "cam" && edgeChild.id === sourceCamId) {
+      return root;
+    }
+  }
+
   const remaining = closeCam(root, sourceCamId);
   if (remaining === null) {
     return root;
   }
-
-  const direction: CamSplit["direction"] = side === "left" || side === "right" ? "row" : "column";
-  const insertBefore = side === "left" || side === "top";
 
   return normalizeNode({
     kind: "split",
@@ -265,35 +251,42 @@ export function closeCam(root: CamNode, camId: string): CamNode | null {
         ? normalizeSizes(node.sizes)
         : normalizeSizes(node.children.map(() => 1));
 
+    let changed = false;
     const survivingChildren: Array<CamNode> = [];
     const survivingSizes: Array<number> = [];
 
     for (let i = 0; i < node.children.length; i++) {
-      const nextChild = visit(node.children[i]!);
+      const child = node.children[i]!;
+      const nextChild = visit(child);
+      if (nextChild !== child) changed = true;
       if (nextChild !== null) {
         survivingChildren.push(nextChild);
         survivingSizes.push(baseSizes[i]!);
       }
     }
 
+    if (!changed) {
+      return node;
+    }
     if (survivingChildren.length === 0) {
       return null;
     }
     if (survivingChildren.length === 1) {
-      return normalizeNode(survivingChildren[0]!);
+      return survivingChildren[0]!;
     }
 
-    return normalizeNode({
+    return {
       kind: "split",
       id: node.id,
       direction: node.direction,
       children: survivingChildren,
       sizes: normalizeSizes(survivingSizes),
-    });
+    };
   };
 
   const result = visit(root);
-  return result ? normalizeNode(result) : null;
+  if (result === null) return null;
+  return result === root ? root : normalizeNode(result);
 }
 
 export function updateCam(
@@ -302,12 +295,24 @@ export function updateCam(
   patch: Partial<Pick<CamLeaf, "threadRef" | "color">>,
 ): CamNode {
   if (root.kind === "cam") {
-    return root.id === camId ? { ...root, ...patch } : root;
+    if (root.id !== camId) return root;
+    const sameThread =
+      patch.threadRef === undefined ||
+      (root.threadRef === null && patch.threadRef === null) ||
+      (root.threadRef !== null &&
+        patch.threadRef !== null &&
+        scopedThreadKey(root.threadRef) === scopedThreadKey(patch.threadRef));
+    const sameColor = patch.color === undefined || root.color === patch.color;
+    if (sameThread && sameColor) return root;
+    return { ...root, ...patch };
   }
-  return {
-    ...root,
-    children: root.children.map((child) => updateCam(child, camId, patch)),
-  };
+  let changed = false;
+  const children = root.children.map((child) => {
+    const next = updateCam(child, camId, patch);
+    if (next !== child) changed = true;
+    return next;
+  });
+  return changed ? { ...root, children } : root;
 }
 
 export function setSplitSizes(
@@ -322,15 +327,23 @@ export function setSplitSizes(
     if (sizes.length !== root.children.length) {
       return root;
     }
+    const normalized = normalizeSizes(sizes);
+    const sameSizes =
+      root.sizes.length === normalized.length &&
+      root.sizes.every((size, index) => Math.abs(size - normalized[index]!) < EDGE_EPSILON);
+    if (sameSizes) return root;
     return normalizeNode({
       ...root,
-      sizes: normalizeSizes(sizes),
+      sizes: normalized,
     });
   }
-  return {
-    ...root,
-    children: root.children.map((child) => setSplitSizes(child, splitId, sizes)),
-  };
+  let changed = false;
+  const children = root.children.map((child) => {
+    const next = setSplitSizes(child, splitId, sizes);
+    if (next !== child) changed = true;
+    return next;
+  });
+  return changed ? { ...root, children } : root;
 }
 
 export function listCams(root: CamNode): ReadonlyArray<CamLeaf> {
@@ -389,56 +402,78 @@ export function layoutRects(root: CamNode): ReadonlyMap<string, CamRect> {
   return rects;
 }
 
+function touchingOverlap(current: CamRect, rect: CamRect, direction: FocusDirection): number {
+  switch (direction) {
+    case "right":
+      return Math.abs(rect.x - (current.x + current.w)) < EDGE_EPSILON
+        ? Math.min(current.y + current.h, rect.y + rect.h) - Math.max(current.y, rect.y)
+        : 0;
+    case "left":
+      return Math.abs(rect.x + rect.w - current.x) < EDGE_EPSILON
+        ? Math.min(current.y + current.h, rect.y + rect.h) - Math.max(current.y, rect.y)
+        : 0;
+    case "down":
+      return Math.abs(rect.y - (current.y + current.h)) < EDGE_EPSILON
+        ? Math.min(current.x + current.w, rect.x + rect.w) - Math.max(current.x, rect.x)
+        : 0;
+    case "up":
+      return Math.abs(rect.y + rect.h - current.y) < EDGE_EPSILON
+        ? Math.min(current.x + current.w, rect.x + rect.w) - Math.max(current.x, rect.x)
+        : 0;
+  }
+}
+
 export function neighborCam(
   root: CamNode,
   camId: string,
   direction: FocusDirection,
+  options?: { readonly onlyThreaded?: boolean },
 ): string | null {
   const rects = layoutRects(root);
-  const current = rects.get(camId);
-  if (!current) {
+  const origin = rects.get(camId);
+  if (!origin) {
     return null;
   }
 
-  let bestId: string | null = null;
-  let bestOverlap = 0;
+  const cams = listCams(root);
+  const camsById = new Map(cams.map((cam) => [cam.id, cam]));
 
-  for (const cam of listCams(root)) {
-    if (cam.id === camId) {
-      continue;
+  const touchingInDirection = (sourceId: string): Array<{ id: string; overlap: number }> => {
+    const current = rects.get(sourceId);
+    if (!current) return [];
+    const matches: Array<{ id: string; overlap: number }> = [];
+    for (const cam of cams) {
+      if (cam.id === sourceId) continue;
+      const rect = rects.get(cam.id);
+      if (!rect) continue;
+      const overlap = touchingOverlap(current, rect, direction);
+      if (overlap > EDGE_EPSILON) {
+        matches.push({ id: cam.id, overlap });
+      }
     }
-    const rect = rects.get(cam.id);
-    if (!rect) {
-      continue;
-    }
+    matches.sort((a, b) => b.overlap - a.overlap);
+    return matches;
+  };
 
-    let touches = false;
-    let overlap = 0;
-
-    switch (direction) {
-      case "right":
-        touches = Math.abs(rect.x - (current.x + current.w)) < EDGE_EPSILON;
-        overlap = Math.min(current.y + current.h, rect.y + rect.h) - Math.max(current.y, rect.y);
-        break;
-      case "left":
-        touches = Math.abs(rect.x + rect.w - current.x) < EDGE_EPSILON;
-        overlap = Math.min(current.y + current.h, rect.y + rect.h) - Math.max(current.y, rect.y);
-        break;
-      case "down":
-        touches = Math.abs(rect.y - (current.y + current.h)) < EDGE_EPSILON;
-        overlap = Math.min(current.x + current.w, rect.x + rect.w) - Math.max(current.x, rect.x);
-        break;
-      case "up":
-        touches = Math.abs(rect.y + rect.h - current.y) < EDGE_EPSILON;
-        overlap = Math.min(current.x + current.w, rect.x + rect.w) - Math.max(current.x, rect.x);
-        break;
-    }
-
-    if (touches && overlap > EDGE_EPSILON && overlap > bestOverlap + EDGE_EPSILON) {
-      bestOverlap = overlap;
-      bestId = cam.id;
-    }
+  if (!options?.onlyThreaded) {
+    return touchingInDirection(camId)[0]?.id ?? null;
   }
 
-  return bestId;
+  // Traverse across touching empty cams (including T-junction splits) to reach the nearest threaded cam.
+  const visited = new Set<string>([camId]);
+  const queue: Array<string> = [camId];
+  while (queue.length > 0) {
+    const cursor = queue.shift()!;
+    for (const candidate of touchingInDirection(cursor)) {
+      if (visited.has(candidate.id)) continue;
+      visited.add(candidate.id);
+      const cam = camsById.get(candidate.id);
+      if (!cam) continue;
+      if (cam.threadRef !== null) {
+        return cam.id;
+      }
+      queue.push(cam.id);
+    }
+  }
+  return null;
 }

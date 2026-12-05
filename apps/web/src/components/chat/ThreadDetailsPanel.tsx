@@ -299,7 +299,10 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
                 threadId={props.threadId}
               />
             ) : null,
-          cams: !props.draftId ? <ThreadCamsBlock threadRef={activeThreadRef} /> : null,
+          cams:
+            density === "full" && !props.draftId ? (
+              <ThreadCamsBlock threadRef={activeThreadRef} />
+            ) : null,
           relationships:
             density === "full" && !props.draftId && (visible.lineage || visible.sideChats) ? (
               <ThreadRelationshipsPanel

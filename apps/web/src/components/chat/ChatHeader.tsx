@@ -414,7 +414,7 @@ export const ChatHeader = memo(function ChatHeader({
       </WorkspaceBreadcrumb>
       {isServerThread ? (
         <>
-          <CamsSplitButtons threadRef={activeThreadRef} title={activeThreadTitle} />
+          <CamsSplitButtons threadRef={activeThreadRef} />
           <GuestShareIndicator threadRef={activeThreadRef} />
         </>
       ) : null}

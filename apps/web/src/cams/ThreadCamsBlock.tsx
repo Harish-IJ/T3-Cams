@@ -13,17 +13,23 @@ import {
 import { useOpenCam } from "./camsRoute";
 import { camsForThread, useCamsStore } from "./camsStore";
 import { listCams } from "./camsTree";
+import { useCamsSupported } from "./camsViewport";
 
 export interface ThreadCamsBlockProps {
   readonly threadRef: ScopedThreadRef;
 }
 
 export function ThreadCamsBlock({ threadRef }: ThreadCamsBlockProps) {
+  const camsSupported = useCamsSupported();
   const gt = useGT();
   const headingId = useId();
   const openCam = useOpenCam();
-  const cams = useCamsStore((state) => state.cams);
-  const order = useCamsStore((state) => state.order);
+  const cams = useCamsStore((state) => (camsSupported ? state.cams : null));
+  const order = useCamsStore((state) => (camsSupported ? state.order : null));
+
+  if (!camsSupported || !cams || !order || order.length === 0) {
+    return null;
+  }
 
   const matching = camsForThread({ cams, order }, scopedThreadKey(threadRef));
   if (matching.length === 0) {
@@ -34,7 +40,7 @@ export function ThreadCamsBlock({ threadRef }: ThreadCamsBlockProps) {
     <ThreadDetailsSection headingId={headingId} title={gt`Cams`}>
       <div className="flex flex-col gap-0.5">
         {matching.map((entry) => {
-          const count = listCams(entry.root).length;
+          const count = listCams(entry.root).filter((cam) => cam.threadRef !== null).length;
           const countLabel = count === 1 ? gt`1 cam` : gt`${{ count }} cams`;
           return (
             <ThreadDetailsControl

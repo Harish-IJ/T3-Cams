@@ -62,6 +62,18 @@ export function useThreadContextDragGhost(): ThreadContextDragGhost | null {
   );
 }
 
+/** Boolean drag subscription that ignores pointermove coordinate churn. */
+export function useIsThreadContextDragging(): boolean {
+  return useSyncExternalStore(
+    (listener) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    () => ghost !== null,
+    () => false,
+  );
+}
+
 let overTarget: HTMLElement | null = null;
 
 function findDropTarget(point: { x: number; y: number }): HTMLElement | null {

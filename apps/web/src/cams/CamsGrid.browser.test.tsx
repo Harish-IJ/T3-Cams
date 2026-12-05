@@ -7,7 +7,6 @@ import "~/index.css";
 import { render } from "../../test/render";
 import { m } from "../i18n/messages";
 import { CAM_COLOR_STYLES } from "./camColors";
-import { useCamDragStore } from "./camDragState";
 import { CamsGrid } from "./CamsGrid";
 import { useCamsStore } from "./camsStore";
 import { type CamSplit, listCams } from "./camsTree";
@@ -92,9 +91,9 @@ function makeSizedContainer(widthPx: number, heightPx = 600): HTMLDivElement {
   return container;
 }
 
-function setup() {
+async function setup(viewportWidth = 1280, viewportHeight = 800) {
+  await page.viewport(viewportWidth, viewportHeight);
   useCamsStore.setState({ cams: {}, order: [] });
-  useCamDragStore.setState({ draggingCam: null });
   mocks.navigate.mockReset();
   mocks.handleNewThread.mockReset();
   mocks.titles.clear();
@@ -106,7 +105,7 @@ function setup() {
 
 describe("CamsGrid", () => {
   it("renders one stable chat view per cam and preserves scroll position when switching focus", async () => {
-    setup();
+    await setup();
     const store = useCamsStore.getState();
     const { camsId, camId: camA } = store.createCams(refA, "Pair", 1_000);
     const { camId: camB } = store.addCam(
@@ -163,7 +162,7 @@ describe("CamsGrid", () => {
   });
 
   it("shows active color highlight on the focused cam and updates color via the color picker", async () => {
-    setup();
+    await setup();
     const store = useCamsStore.getState();
     const { camsId, camId: camA } = store.createCams(refA, "Pair", 1_000);
     store.setCamColor(camsId, camA, "sky");
@@ -203,7 +202,7 @@ describe("CamsGrid", () => {
   });
 
   it("navigates to focus when clicking an unfocused cell header", async () => {
-    setup();
+    await setup();
     const store = useCamsStore.getState();
     const { camsId, camId: camA } = store.createCams(refA, "Pair", 1_000);
     const { camId: camB } = store.addCam(
@@ -228,7 +227,7 @@ describe("CamsGrid", () => {
   });
 
   it("does not move focus when clicking a button inside an unfocused cell", async () => {
-    setup();
+    await setup();
     const store = useCamsStore.getState();
     const { camsId, camId: camA } = store.createCams(refA, "Pair", 1_000);
     store.addCam(camsId, { threadRef: refB, nextTo: camA, side: "right" }, 2_000);
@@ -243,7 +242,7 @@ describe("CamsGrid", () => {
   });
 
   it("shows New thread in an empty cam", async () => {
-    setup();
+    await setup();
     const store = useCamsStore.getState();
     const { camsId, camId: camA } = store.createCams(refA, "Pair", 1_000);
     store.addCam(camsId, { threadRef: null, nextTo: camA, side: "right" }, 2_000);
@@ -257,7 +256,7 @@ describe("CamsGrid", () => {
   });
 
   it("shows the tab fallback when a 1000px grid has 4 cams in a row", async () => {
-    setup();
+    await setup();
     const store = useCamsStore.getState();
     const { camsId, camId: camA } = store.createCams(refA, "Quad", 1_000);
     const { camId: camB } = store.addCam(
@@ -291,7 +290,7 @@ describe("CamsGrid", () => {
   });
 
   it("maximizes a cam full-size as primary on click and restores the split grid", async () => {
-    setup();
+    await setup();
     const store = useCamsStore.getState();
     const { camsId, camId: camA } = store.createCams(refA, "Pair", 1_000);
     const { camId: camB } = store.addCam(
@@ -345,7 +344,7 @@ describe("CamsGrid", () => {
   });
 
   it("displays EmptyCam when clicking an empty cam tab in narrow mode", async () => {
-    setup();
+    await setup();
     const store = useCamsStore.getState();
     const { camsId, camId: camA } = store.createCams(refA, "Narrow", 1_000);
     const { camId: emptyCamId } = store.addCam(
@@ -372,10 +371,12 @@ describe("CamsGrid", () => {
       expect(screen.container.querySelector(`[data-empty-cam="${emptyCamId}"]`)).not.toBeNull();
     });
     expect(screen.container.querySelector('[data-testid="stub-chat-thread-A"]')).toBeNull();
+    // Maximize button is hidden in narrow tab mode.
+    expect(screen.container.querySelector('button[aria-label="Maximize cam"]')).toBeNull();
   });
 
   it("rearranges cams via header drag onto a cell zone and outer grid edge", async () => {
-    setup();
+    await setup();
     const store = useCamsStore.getState();
     const { camsId, camId: camA } = store.createCams(refA, "Trio", 1_000);
     const { camId: camB } = store.addCam(

@@ -21,6 +21,7 @@ import {
   moveCam as moveCamInTree,
   moveCamToEdge as moveCamToEdgeInTree,
   newCamLeaf,
+  normalizeNode,
   setSplitSizes as setSplitSizesInTree,
   splitCam,
   updateCam,
@@ -76,15 +77,20 @@ export interface CamsStoreState {
   renameCams(camsId: string, name: string): void;
   setExpanded(camsId: string, expanded: boolean): void;
   deleteCams(camsId: string): void;
+  restoreCams(entry: Cams, index?: number): void;
   removeThreadEverywhere(threadKey: string, now: number): void;
-  dissolveStale(now: number): ReadonlyArray<string>;
+  dissolveStale(now: number, activeCamsId?: string | null): ReadonlyArray<string>;
 }
 
 type PersistedCamsState = Pick<CamsStoreState, "cams" | "order">;
 
 const isThreadRef = Schema.is(ScopedThreadRef);
 
-function sanitizeCamNode(value: unknown): CamNode | null {
+function sanitizeCamNode(
+  value: unknown,
+  seenCamIds: Set<string>,
+  seenThreadKeys: Set<string>,
+): CamNode | null {
   if (!value || typeof value !== "object") return null;
   const candidate = value as Record<string, unknown>;
 
@@ -92,10 +98,19 @@ function sanitizeCamNode(value: unknown): CamNode | null {
     if (
       typeof candidate.id !== "string" ||
       candidate.id.length === 0 ||
+      seenCamIds.has(candidate.id) ||
       (candidate.threadRef !== null && !isThreadRef(candidate.threadRef))
     ) {
       return null;
     }
+    if (candidate.threadRef !== null) {
+      const key = scopedThreadKey(candidate.threadRef);
+      if (seenThreadKeys.has(key)) {
+        return null;
+      }
+      seenThreadKeys.add(key);
+    }
+    seenCamIds.add(candidate.id);
     const leaf: CamLeaf = {
       kind: "cam",
       id: candidate.id,
@@ -122,7 +137,7 @@ function sanitizeCamNode(value: unknown): CamNode | null {
     }
     const children: Array<CamNode> = [];
     for (const child of candidate.children) {
-      const sanitized = sanitizeCamNode(child);
+      const sanitized = sanitizeCamNode(child, seenCamIds, seenThreadKeys);
       if (sanitized === null) return null;
       children.push(sanitized);
     }
@@ -157,28 +172,32 @@ function sanitizeCams(key: string, value: unknown): Cams | null {
     return null;
   }
 
-  const root = sanitizeCamNode(candidate.root);
-  if (root === null) return null;
+  const rawRoot = sanitizeCamNode(candidate.root, new Set(), new Set());
+  if (rawRoot === null) return null;
+  const root = normalizeNode(rawRoot);
 
   const cams = listCams(root);
   const firstThreaded = cams.find((cam) => cam.threadRef !== null);
   if (!firstThreaded) return null;
 
-  const hasFocused = cams.some((cam) => cam.id === candidate.lastFocusedCamId);
+  const focusedCam = cams.find(
+    (cam) => cam.id === candidate.lastFocusedCamId && cam.threadRef !== null,
+  );
   const maximizedCamId =
+    cams.length > 1 &&
     typeof candidate.maximizedCamId === "string" &&
-    cams.some((cam) => cam.id === candidate.maximizedCamId)
+    cams.some((cam) => cam.id === candidate.maximizedCamId && cam.threadRef !== null)
       ? candidate.maximizedCamId
       : null;
 
   return {
     id: candidate.id,
-    name: candidate.name,
+    name: candidate.name.trim() || candidate.name,
     root,
-    lastFocusedCamId: hasFocused ? candidate.lastFocusedCamId : firstThreaded.id,
+    lastFocusedCamId: focusedCam ? focusedCam.id : firstThreaded.id,
     maximizedCamId,
     createdAt: candidate.createdAt,
-    singleSince: candidate.singleSince,
+    singleSince: cams.length === 1 ? (candidate.singleSince ?? candidate.createdAt) : null,
     expanded: candidate.expanded,
   };
 }
@@ -260,6 +279,7 @@ export function combineCamsStatus(statuses: ReadonlyArray<SidebarThreadStatus>):
 function closeCamInEntry(current: Cams, camId: string, now: number): Cams | null {
   const nextRoot = closeCamInTree(current.root, camId);
   if (nextRoot === null) return null;
+  if (nextRoot === current.root) return current;
 
   const remaining = listCams(nextRoot);
   const firstThreaded = remaining.find((cam) => cam.threadRef !== null);
@@ -267,7 +287,8 @@ function closeCamInEntry(current: Cams, camId: string, now: number): Cams | null
 
   const lastFocusedCamId =
     current.lastFocusedCamId === camId ? firstThreaded.id : current.lastFocusedCamId;
-  const maximizedCamId = current.maximizedCamId === camId ? null : current.maximizedCamId;
+  const maximizedCamId =
+    remaining.length <= 1 || current.maximizedCamId === camId ? null : current.maximizedCamId;
   const singleSince = remaining.length === 1 ? now : null;
 
   return {
@@ -305,80 +326,83 @@ function removeCamsEntry(
 
 export const useCamsStore = create<CamsStoreState>()(
   persist(
-    (set, get) => ({
+    (set) => ({
       cams: {},
       order: [],
 
       createCams: (threadRef, name, now) => {
         const camsId = randomUUID();
         const leaf = newCamLeaf(threadRef, pickRandomCamColor());
-        const resolvedName = name?.trim() || nextDefaultCamsName(get().cams);
-        const next: Cams = {
-          id: camsId,
-          name: resolvedName,
-          root: leaf,
-          lastFocusedCamId: leaf.id,
-          maximizedCamId: null,
-          createdAt: now,
-          singleSince: now,
-          expanded: true,
-        };
-        set((state) => ({
-          cams: { ...state.cams, [camsId]: next },
-          order: [...state.order, camsId],
-        }));
+        set((state) => {
+          const resolvedName = name?.trim() || nextDefaultCamsName(state.cams);
+          const next: Cams = {
+            id: camsId,
+            name: resolvedName,
+            root: leaf,
+            lastFocusedCamId: leaf.id,
+            maximizedCamId: null,
+            createdAt: now,
+            singleSince: now,
+            expanded: true,
+          };
+          return {
+            cams: { ...state.cams, [camsId]: next },
+            order: [...state.order, camsId],
+          };
+        });
         return { camsId, camId: leaf.id };
       },
 
       addCam: (camsId, input, now) => {
-        const current = get().cams[camsId];
-        if (!current) {
-          return { camId: "", existed: false };
-        }
+        let result = { camId: "", existed: false };
+        set((state) => {
+          const current = state.cams[camsId];
+          if (!current) return state;
 
-        if (input.threadRef !== null) {
-          const existing = findCamByThread(current.root, scopedThreadKey(input.threadRef));
-          if (existing !== null) {
-            if (current.lastFocusedCamId !== existing.id || current.maximizedCamId !== null) {
-              set((state) => {
-                const latest = state.cams[camsId];
-                if (!latest) return state;
-                return {
-                  cams: {
-                    ...state.cams,
-                    [camsId]: {
-                      ...latest,
-                      lastFocusedCamId: existing.id,
-                      maximizedCamId: null,
-                    },
+          if (input.threadRef !== null) {
+            const existing = findCamByThread(current.root, scopedThreadKey(input.threadRef));
+            if (existing !== null) {
+              result = { camId: existing.id, existed: true };
+              if (current.lastFocusedCamId === existing.id && current.maximizedCamId === null) {
+                return state;
+              }
+              return {
+                cams: {
+                  ...state.cams,
+                  [camsId]: {
+                    ...current,
+                    lastFocusedCamId: existing.id,
+                    maximizedCamId: null,
                   },
-                };
-              });
+                },
+              };
             }
-            return { camId: existing.id, existed: true };
           }
-        }
 
-        const color =
-          input.color ?? pickRandomCamColor(listCams(current.root).map((cam) => cam.color));
-        const leaf = newCamLeaf(input.threadRef, color);
-        const nextRoot = splitCam(current.root, input.nextTo, input.side, leaf);
-        const nextCams = listCams(nextRoot);
-        if (!nextCams.some((cam) => cam.id === leaf.id)) {
-          return { camId: "", existed: false };
-        }
+          const color =
+            input.color ?? pickRandomCamColor(listCams(current.root).map((cam) => cam.color));
+          const leaf = newCamLeaf(input.threadRef, color);
+          const nextRoot = splitCam(current.root, input.nextTo, input.side, leaf);
+          const nextCams = listCams(nextRoot);
+          if (!nextCams.some((cam) => cam.id === leaf.id)) {
+            return state;
+          }
 
-        const nextEntry: Cams = {
-          ...current,
-          root: nextRoot,
-          lastFocusedCamId: input.threadRef !== null ? leaf.id : current.lastFocusedCamId,
-          maximizedCamId: null,
-          singleSince: nextCams.length > 1 ? null : (current.singleSince ?? now),
-        };
-        set((state) => ({
-          cams: { ...state.cams, [camsId]: nextEntry },
-        }));
-        return { camId: leaf.id, existed: false };
+          result = { camId: leaf.id, existed: false };
+          return {
+            cams: {
+              ...state.cams,
+              [camsId]: {
+                ...current,
+                root: nextRoot,
+                lastFocusedCamId: input.threadRef !== null ? leaf.id : current.lastFocusedCamId,
+                maximizedCamId: null,
+                singleSince: nextCams.length > 1 ? null : (current.singleSince ?? now),
+              },
+            },
+          };
+        });
+        return result;
       },
 
       setCamThread: (camsId, camId, threadRef) => {
@@ -388,16 +412,23 @@ export const useCamsStore = create<CamsStoreState>()(
 
           const existing = findCamByThread(current.root, scopedThreadKey(threadRef));
           if (existing !== null) {
-            if (current.lastFocusedCamId === existing.id) return state;
+            const shouldClearMax =
+              current.maximizedCamId !== null && current.maximizedCamId !== existing.id;
+            if (current.lastFocusedCamId === existing.id && !shouldClearMax) return state;
             return {
               cams: {
                 ...state.cams,
-                [camsId]: { ...current, lastFocusedCamId: existing.id },
+                [camsId]: {
+                  ...current,
+                  lastFocusedCamId: existing.id,
+                  ...(shouldClearMax ? { maximizedCamId: null } : {}),
+                },
               },
             };
           }
 
-          if (!listCams(current.root).some((cam) => cam.id === camId)) {
+          const nextRoot = updateCam(current.root, camId, { threadRef });
+          if (nextRoot === current.root) {
             return state;
           }
 
@@ -406,8 +437,12 @@ export const useCamsStore = create<CamsStoreState>()(
               ...state.cams,
               [camsId]: {
                 ...current,
-                root: updateCam(current.root, camId, { threadRef }),
+                root: nextRoot,
                 lastFocusedCamId: camId,
+                maximizedCamId:
+                  current.maximizedCamId !== null && current.maximizedCamId !== camId
+                    ? null
+                    : current.maximizedCamId,
               },
             },
           };
@@ -415,21 +450,23 @@ export const useCamsStore = create<CamsStoreState>()(
       },
 
       closeCam: (camsId, camId, now) => {
-        const current = get().cams[camsId];
-        if (!current) {
-          return { deleted: false };
-        }
+        let deleted = false;
+        set((state) => {
+          const current = state.cams[camsId];
+          if (!current) return state;
 
-        const nextEntry = closeCamInEntry(current, camId, now);
-        if (nextEntry === null) {
-          set((state) => removeCamsEntry(state, camsId));
-          return { deleted: true };
-        }
+          const nextEntry = closeCamInEntry(current, camId, now);
+          if (nextEntry === null) {
+            deleted = true;
+            return removeCamsEntry(state, camsId);
+          }
+          if (nextEntry === current) return state;
 
-        set((state) => ({
-          cams: { ...state.cams, [camsId]: nextEntry },
-        }));
-        return { deleted: false };
+          return {
+            cams: { ...state.cams, [camsId]: nextEntry },
+          };
+        });
+        return { deleted };
       },
 
       focusCam: (camsId, camId) => {
@@ -439,7 +476,8 @@ export const useCamsStore = create<CamsStoreState>()(
           const shouldClearMaximized =
             current.maximizedCamId !== null && current.maximizedCamId !== camId;
           if (current.lastFocusedCamId === camId && !shouldClearMaximized) return state;
-          if (!listCams(current.root).some((cam) => cam.id === camId)) return state;
+          const target = listCams(current.root).find((cam) => cam.id === camId);
+          if (!target || target.threadRef === null) return state;
           return {
             cams: {
               ...state.cams,
@@ -457,10 +495,12 @@ export const useCamsStore = create<CamsStoreState>()(
         set((state) => {
           const current = state.cams[camsId];
           if (!current) return state;
+          const nextRoot = updateCam(current.root, camId, { color });
+          if (nextRoot === current.root) return state;
           return {
             cams: {
               ...state.cams,
-              [camsId]: { ...current, root: updateCam(current.root, camId, { color }) },
+              [camsId]: { ...current, root: nextRoot },
             },
           };
         });
@@ -470,7 +510,8 @@ export const useCamsStore = create<CamsStoreState>()(
         set((state) => {
           const current = state.cams[camsId];
           if (!current) return state;
-          const target = listCams(current.root).find((cam) => cam.id === camId);
+          const cams = listCams(current.root);
+          const target = cams.find((cam) => cam.id === camId);
           if (!target) return state;
           if (current.maximizedCamId === camId) {
             return {
@@ -480,13 +521,16 @@ export const useCamsStore = create<CamsStoreState>()(
               },
             };
           }
+          if (cams.length <= 1 || target.threadRef === null) {
+            return state;
+          }
           return {
             cams: {
               ...state.cams,
               [camsId]: {
                 ...current,
                 maximizedCamId: camId,
-                lastFocusedCamId: target.threadRef !== null ? camId : current.lastFocusedCamId,
+                lastFocusedCamId: camId,
               },
             },
           };
@@ -527,23 +571,27 @@ export const useCamsStore = create<CamsStoreState>()(
         set((state) => {
           const current = state.cams[camsId];
           if (!current) return state;
+          const nextRoot = setSplitSizesInTree(current.root, splitId, sizes);
+          if (nextRoot === current.root) return state;
           return {
             cams: {
               ...state.cams,
-              [camsId]: { ...current, root: setSplitSizesInTree(current.root, splitId, sizes) },
+              [camsId]: { ...current, root: nextRoot },
             },
           };
         });
       },
 
       renameCams: (camsId, name) => {
+        const trimmed = name.trim();
+        if (trimmed.length === 0) return;
         set((state) => {
           const current = state.cams[camsId];
-          if (!current || current.name === name) return state;
+          if (!current || current.name === trimmed) return state;
           return {
             cams: {
               ...state.cams,
-              [camsId]: { ...current, name },
+              [camsId]: { ...current, name: trimmed },
             },
           };
         });
@@ -564,6 +612,20 @@ export const useCamsStore = create<CamsStoreState>()(
 
       deleteCams: (camsId) => {
         set((state) => removeCamsEntry(state, camsId));
+      },
+
+      restoreCams: (entry, index) => {
+        set((state) => {
+          if (Object.hasOwn(state.cams, entry.id)) return state;
+          const nextOrder = [...state.order];
+          const insertAt =
+            index !== undefined ? Math.max(0, Math.min(index, nextOrder.length)) : nextOrder.length;
+          nextOrder.splice(insertAt, 0, entry.id);
+          return {
+            cams: { ...state.cams, [entry.id]: entry },
+            order: nextOrder,
+          };
+        });
       },
 
       removeThreadEverywhere: (threadKey, now) => {
@@ -594,25 +656,23 @@ export const useCamsStore = create<CamsStoreState>()(
         });
       },
 
-      dissolveStale: (now) => {
-        const state = get();
+      dissolveStale: (now, activeCamsId = null) => {
         const removed: Array<string> = [];
-        for (const id of state.order) {
-          const entry = state.cams[id];
-          if (
-            entry &&
-            listCams(entry.root).length === 1 &&
-            entry.singleSince !== null &&
-            now - entry.singleSince >= CAMS_SINGLE_DISSOLVE_MS
-          ) {
-            removed.push(id);
-          }
-        }
-        if (removed.length === 0) {
-          return removed;
-        }
-        const removedSet = new Set(removed);
         set((current) => {
+          for (const id of current.order) {
+            if (id === activeCamsId) continue;
+            const entry = current.cams[id];
+            if (
+              entry &&
+              listCams(entry.root).length === 1 &&
+              entry.singleSince !== null &&
+              now - entry.singleSince >= CAMS_SINGLE_DISSOLVE_MS
+            ) {
+              removed.push(id);
+            }
+          }
+          if (removed.length === 0) return current;
+          const removedSet = new Set(removed);
           const nextCams: Record<string, Cams> = {};
           for (const [id, entry] of Object.entries(current.cams)) {
             if (!removedSet.has(id)) {
@@ -635,6 +695,10 @@ export const useCamsStore = create<CamsStoreState>()(
       ),
       partialize: ({ cams, order }) => ({ cams, order }),
       migrate: migrateCamsState,
+      merge: (persisted, current) => ({
+        ...current,
+        ...migrateCamsState(persisted),
+      }),
     },
   ),
 );

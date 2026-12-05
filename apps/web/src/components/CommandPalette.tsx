@@ -1,9 +1,7 @@
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { m, type MessageResolver } from "../i18n/messages";
-import { buildCamsActionItems } from "../cams/camsPalette";
-import { useOpenCam } from "../cams/camsRoute";
-import { type Cams, useCamsStore } from "../cams/camsStore";
+import { useCamsPaletteItems } from "../cams/camsPalette";
 import { ThreadContextDragGhost } from "./chat/ThreadContextDragGhost";
 import { threadPullRequestLinkMode } from "@t3tools/client-runtime/thread-pull-request-compatibility";
 import { visibleThreadPullRequests } from "@t3tools/shared/threadPullRequests";
@@ -1089,13 +1087,7 @@ function OpenCommandPaletteDialog(props: {
   } = useCommandPaletteThreadItems({ activeThread: activeThread ?? null, threadSearchQuery });
   // Recent means used recently: written in or opened, whichever is later. The
   // open thread would always lead that list, so it is left out.
-  const openCam = useOpenCam();
-  const camsById = useCamsStore((state) => state.cams);
-  const camsOrder = useCamsStore((state) => state.order);
-  const camsList = camsOrder
-    .map((id) => camsById[id])
-    .filter((entry): entry is Cams => entry !== undefined);
-  const camsItems = buildCamsActionItems(camsList, (camsId) => openCam(camsId), messages);
+  const camsItems = useCamsPaletteItems(messages);
 
   const activeThreadValue = activeThread
     ? `thread:${activeThread.environmentId}:${activeThread.id}`

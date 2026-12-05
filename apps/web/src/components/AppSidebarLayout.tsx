@@ -39,7 +39,6 @@ import {
   usePanelAnimationSettings,
   usePanelNavigationSuppression,
 } from "../panelAnimations";
-import { useCamsMaintenance } from "../cams/useCamsMaintenance";
 import { BackgroundThreadAnnouncer } from "./BackgroundThreadAnnouncer";
 import { HistorySwipeNavigation } from "./HistorySwipeNavigation";
 import ThreadSidebar from "./Sidebar";
@@ -419,11 +418,6 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
   );
 }
 
-function CamsMaintenance() {
-  useCamsMaintenance();
-  return null;
-}
-
 export function AppSidebarLayout({
   children,
   showSidebar = true,
@@ -509,7 +503,6 @@ export function AppSidebarLayout({
         ) : null}
         {children}
         <BackgroundThreadAnnouncer />
-        <CamsMaintenance />
         <SidebarControl showSidebar={showSidebar} />
         {isElectron ? <HistorySwipeNavigation /> : null}
       </SidebarProvider>

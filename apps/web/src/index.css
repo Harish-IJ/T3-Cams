@@ -238,8 +238,8 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
      compositor updates discrete frames instead of every vsync. */
   --animate-status-pulse: status-pulse 2s infinite;
   --animate-status-ping: status-ping 2s infinite;
-  --animate-cam-wave: cam-wave 1.8s cubic-bezier(0.2, 0.7, 0.3, 1) infinite;
-  --animate-cam-bounce: cam-bounce 1.2s cubic-bezier(0.36, 0.07, 0.19, 0.97) infinite;
+  --animate-cam-wave: cam-wave 2s infinite;
+  --animate-cam-bounce: cam-bounce 1.6s infinite;
   --animate-cam-bell-ring: cam-bell-ring 620ms cubic-bezier(0.22, 1, 0.36, 1) both;
   /* Stash pulses hold a highlight for 1.2s; the row then eases back over 200ms, the count snaps.
      The row alternates two identical keyframes so each stash restarts it without a remount. */
@@ -401,30 +401,39 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
     }
   }
   @keyframes cam-wave {
+    /* Stepped duty-cycled ripple matching status-ping so working cams do not peg 120Hz GPUs. */
     0% {
       opacity: 0.75;
       transform: scale(1);
+      animation-timing-function: steps(8);
     }
-    68%,
+    55%,
     100% {
       opacity: 0;
       transform: scale(2.45);
     }
   }
   @keyframes cam-bounce {
-    0%,
-    64%,
+    /* Stepped double-hop with a long calm rest between cycles. */
+    0% {
+      transform: translateY(0) scale(1);
+      animation-timing-function: steps(4);
+    }
+    14% {
+      transform: translateY(-4.5px) scale(1.06, 0.95);
+      animation-timing-function: steps(4);
+    }
+    28% {
+      transform: translateY(0.5px) scale(1.05, 0.93);
+      animation-timing-function: steps(4);
+    }
+    40% {
+      transform: translateY(-2.5px) scale(1.03, 0.98);
+      animation-timing-function: steps(3);
+    }
+    52%,
     100% {
       transform: translateY(0) scale(1);
-    }
-    18% {
-      transform: translateY(-4.5px) scale(1.06, 0.95);
-    }
-    34% {
-      transform: translateY(0.5px) scale(1.06, 0.92);
-    }
-    48% {
-      transform: translateY(-2.5px) scale(1.03, 0.98);
     }
   }
   @keyframes cam-bell-ring {
@@ -454,6 +463,25 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
       transform: scale(1) rotate(0deg);
     }
   }
+}
+
+@utility cam-active-border-fade {
+  mask-image: linear-gradient(
+    to bottom,
+    black 0%,
+    black 45%,
+    rgb(0 0 0 / 25%) 62%,
+    transparent 75%,
+    transparent 100%
+  );
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    black 0%,
+    black 45%,
+    rgb(0 0 0 / 25%) 62%,
+    transparent 75%,
+    transparent 100%
+  );
 }
 
 @utility surface-glass {

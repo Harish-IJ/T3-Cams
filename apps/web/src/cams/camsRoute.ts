@@ -1,12 +1,11 @@
 import type { ScopedThreadRef } from "@t3tools/contracts";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { buildThreadRouteParams } from "../threadRoutes";
-import { type Cams, firstThreadOf, useCamsStore } from "./camsStore";
+import { type Cams, useCamsStore } from "./camsStore";
 import { findCamByThread, listCams } from "./camsTree";
+import { isCamsViewportSupported } from "./camsViewport";
 
-export const CAM_MIN_WIDTH_PX = 320;
-
-export interface CamsSearch {
+interface CamsSearch {
   readonly cams?: string;
 }
 
@@ -20,8 +19,10 @@ export function parseCamsSearch(raw: Record<string, unknown>): CamsSearch {
 }
 
 export function useOpenCamsId(): string | null {
-  const search = useSearch({ strict: false }) as Record<string, unknown>;
-  return parseCamsSearch(search).cams ?? null;
+  return useSearch({
+    strict: false,
+    select: (search) => parseCamsSearch(search as Record<string, unknown>).cams ?? null,
+  });
 }
 
 export function resolveOpenCams(
@@ -53,28 +54,37 @@ export function camThreadLink(
   };
 }
 
+export function openCamWithNavigate(
+  navigate: (options: ReturnType<typeof camThreadLink>) => unknown,
+  camsId: string,
+  camId?: string,
+): Promise<void> {
+  const store = useCamsStore.getState();
+  const entry = store.cams[camsId];
+  if (!entry) {
+    return Promise.resolve();
+  }
+  const targetId = camId ?? entry.lastFocusedCamId;
+  const cams = listCams(entry.root);
+  const targetCam = cams.find((cam) => cam.id === targetId) ?? null;
+  const resolvedCam =
+    targetCam && targetCam.threadRef !== null
+      ? targetCam
+      : (cams.find((cam) => cam.threadRef !== null) ?? null);
+  const targetRef = resolvedCam?.threadRef ?? null;
+  if (!targetRef) {
+    return Promise.resolve();
+  }
+  const openInCams = isCamsViewportSupported();
+  if (openInCams && resolvedCam && entry.lastFocusedCamId !== resolvedCam.id) {
+    store.focusCam(camsId, resolvedCam.id);
+  }
+  return Promise.resolve(navigate(camThreadLink(targetRef, openInCams ? camsId : null))).then(
+    () => undefined,
+  );
+}
+
 export function useOpenCam(): (camsId: string, camId?: string) => Promise<void> {
   const navigate = useNavigate();
-  return (camsId, camId) => {
-    const store = useCamsStore.getState();
-    const entry = store.cams[camsId];
-    if (!entry) {
-      return Promise.resolve();
-    }
-    const targetId = camId ?? entry.lastFocusedCamId;
-    const cams = listCams(entry.root);
-    const targetCam = cams.find((cam) => cam.id === targetId) ?? null;
-    const resolvedCam =
-      targetCam && targetCam.threadRef !== null
-        ? targetCam
-        : (cams.find((cam) => cam.threadRef !== null) ?? null);
-    const targetRef = resolvedCam?.threadRef ?? firstThreadOf(entry);
-    if (!targetRef) {
-      return Promise.resolve();
-    }
-    if (resolvedCam && entry.lastFocusedCamId !== resolvedCam.id) {
-      store.focusCam(camsId, resolvedCam.id);
-    }
-    return Promise.resolve(navigate(camThreadLink(targetRef, camsId))).then(() => undefined);
-  };
+  return (camsId, camId) => openCamWithNavigate(navigate, camsId, camId);
 }

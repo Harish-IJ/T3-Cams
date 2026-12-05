@@ -226,14 +226,12 @@ export function ThreadRouteView({
     if (bootstrapComplete && unlistedThread !== null) redirect = <Navigate to="/" replace />;
   } else if (renderState === "ready" || (renderState === "loading" && serverThreadShell !== null)) {
     view = (
-      <CamsFrameProvider threadRef={target.threadRef}>
-        <ChatView
-          key={nextHandoffKey?.key}
-          environmentId={target.threadRef.environmentId}
-          threadId={target.threadRef.threadId}
-          routeKind="server"
-        />
-      </CamsFrameProvider>
+      <ChatView
+        key={nextHandoffKey?.key}
+        environmentId={target.threadRef.environmentId}
+        threadId={target.threadRef.threadId}
+        routeKind="server"
+      />
     );
   }
 
@@ -243,7 +241,14 @@ export function ThreadRouteView({
       inert={background}
     >
       <BackgroundThreadContext value={background}>
-        <HiddenThreadContext value={background}>{view}</HiddenThreadContext>
+        <HiddenThreadContext value={background}>
+          <CamsFrameProvider
+            threadRef={target.kind === "server" ? target.threadRef : null}
+            background={background}
+          >
+            {view}
+          </CamsFrameProvider>
+        </HiddenThreadContext>
       </BackgroundThreadContext>
       {background ? null : redirect}
     </SidebarInset>

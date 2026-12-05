@@ -6,15 +6,18 @@ import { hasUnseenCompletion, resolveSidebarThreadStatus } from "../components/S
 import { cn } from "../lib/utils";
 import { CAM_COLOR_STYLES, type CamColor } from "./camColors";
 
-export type CamIndicatorState = "idle" | "working" | "attention" | "done";
+type CamIndicatorState = "idle" | "working" | "attention" | "done";
 
-/** Linger after the 620ms completion chime/shake before a focused cam returns to its dot. */
+/** Matches the 620ms cam-bell-ring animation duration so unfocused bells stop re-ringing on state flickers. */
+const BELL_RING_DURATION_MS = 650;
+/** How long a focused cam keeps showing the bell after completion before returning to its dot. */
 const FOCUSED_DONE_LINGER_MS = 1_800;
 
 interface CompletionTracker {
   readonly threadKey: string | null;
   readonly prevCompletedAt: string | null;
   readonly liveCompletedAt: string | null;
+  readonly ringing: boolean;
   readonly ringNonce: number;
   readonly wasFocused: boolean;
   readonly dismissedCompletedAt: string | null;
@@ -66,6 +69,7 @@ export function CamStatusIndicator({
     threadKey,
     prevCompletedAt: completedAt,
     liveCompletedAt: null,
+    ringing: false,
     ringNonce: 0,
     wasFocused: focused,
     dismissedCompletedAt: null,
@@ -77,6 +81,7 @@ export function CamStatusIndicator({
       threadKey,
       prevCompletedAt: completedAt,
       liveCompletedAt: null,
+      ringing: false,
       ringNonce: 0,
       wasFocused: focused,
       dismissedCompletedAt: null,
@@ -84,19 +89,20 @@ export function CamStatusIndicator({
     setTracker(active);
   } else {
     let next = tracker;
-    if (isWorking && next.liveCompletedAt !== null) {
-      next = { ...next, liveCompletedAt: null };
-    }
     if (completedAt !== null && completedAt !== next.prevCompletedAt) {
       next = {
         ...next,
         prevCompletedAt: completedAt,
-        liveCompletedAt: completedAt,
-        ringNonce: next.ringNonce + 1,
+        liveCompletedAt: isWorking ? null : completedAt,
+        ringing: !isWorking,
+        ringNonce: isWorking ? next.ringNonce : next.ringNonce + 1,
         dismissedCompletedAt: null,
       };
     } else if (completedAt === null && next.prevCompletedAt !== null) {
       next = { ...next, prevCompletedAt: null };
+    }
+    if (isWorking && (next.liveCompletedAt !== null || next.ringing)) {
+      next = { ...next, liveCompletedAt: null, ringing: false };
     }
     if (focused !== next.wasFocused) {
       next = focused
@@ -104,6 +110,7 @@ export function CamStatusIndicator({
             ...next,
             wasFocused: true,
             liveCompletedAt: null,
+            ringing: false,
             dismissedCompletedAt: completedAt ?? next.dismissedCompletedAt,
           }
         : { ...next, wasFocused: false };
@@ -114,7 +121,19 @@ export function CamStatusIndicator({
     }
   }
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- auto-dismiss timer returns a focused cam's completion bell to its dot after the chime lingers
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- clears the one-shot bell shake flag once the animation completes
+  useEffect(() => {
+    if (!active.ringing) return;
+    const nonce = active.ringNonce;
+    const timer = window.setTimeout(() => {
+      setTracker((current) =>
+        current.ringNonce === nonce && current.ringing ? { ...current, ringing: false } : current,
+      );
+    }, BELL_RING_DURATION_MS);
+    return () => window.clearTimeout(timer);
+  }, [active.ringNonce, active.ringing]);
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- auto-dismiss timer returns a focused cam's completion bell to its dot after lingering
   useEffect(() => {
     if (!focused || active.liveCompletedAt === null) return;
     const completedToDismiss = active.liveCompletedAt;
@@ -124,6 +143,7 @@ export function CamStatusIndicator({
           ? {
               ...current,
               liveCompletedAt: null,
+              ringing: false,
               dismissedCompletedAt: completedToDismiss,
             }
           : current,
@@ -140,7 +160,7 @@ export function CamStatusIndicator({
     hasUnseenCompletion(thread);
 
   const isDone = active.liveCompletedAt !== null || unseenUnfocusedDone;
-  const shouldRing = isDone && active.liveCompletedAt !== null && active.ringNonce > 0;
+  const shouldRing = isDone && active.ringing && active.ringNonce > 0;
 
   const indicatorState: CamIndicatorState = needsAttention
     ? "attention"

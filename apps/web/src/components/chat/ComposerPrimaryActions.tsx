@@ -268,6 +268,7 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
   const m = useMessages();
   const camsFrame = use(CamsFrameContext);
   const camsSendColor = camsFrame?.activeColorHex ?? null;
+  const camsSendTextClass = camsFrame?.activeSendTextClass ?? "text-white";
   const [stopPhase, setStopPhase] = useStopPhase({ runId, canInterrupt, canOperateThread });
   const pointerFocusProps = preserveComposerFocusOnPointerDown
     ? { onPointerDown: preventPointerFocus }
@@ -442,7 +443,7 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
       className={cn(
         "relative isolate flex h-9 w-9 items-center justify-center overflow-hidden rounded-full shadow-xs transition-all duration-150 enabled:cursor-pointer enabled:inset-shadow-control-highlight hover:scale-105 active:inset-shadow-control-pressed active:shadow-none disabled:pointer-events-none disabled:shadow-none disabled:hover:scale-100 sm:h-8 sm:w-8 [&_svg]:pointer-events-none",
         camsSendColor
-          ? "text-white enabled:hover:brightness-110 disabled:opacity-45"
+          ? cn(camsSendTextClass, "enabled:hover:brightness-110 disabled:opacity-45")
           : stageBackdropVariant
             ? "bg-transparent text-white enabled:shadow-black/24 enabled:hover:brightness-110 disabled:opacity-64"
             : "bg-message-action text-message-action-foreground enabled:shadow-message-action/24 hover:bg-message-action-hover disabled:bg-foreground/12 disabled:text-muted-foreground",
@@ -466,7 +467,7 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
       aria-label={submitStatus ?? submitLabel}
       aria-busy={isBusyOrHeld || undefined}
     >
-      {stageBackdropVariant ? (
+      {stageBackdropVariant && !camsSendColor ? (
         <span className="pointer-events-none absolute inset-0 -z-10" aria-hidden="true">
           <StageBackdropButtonArt variant={stageBackdropVariant} />
         </span>

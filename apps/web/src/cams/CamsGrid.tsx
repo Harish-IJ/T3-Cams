@@ -1,10 +1,21 @@
 import type { ScopedThreadRef } from "@t3tools/contracts";
 import { useGT } from "gt-react";
-import { Fragment, useEffect, useRef, useState, type DragEvent } from "react";
+import {
+  createContext,
+  Fragment,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type DragEvent,
+  type KeyboardEvent,
+} from "react";
 import {
   Group,
   Panel,
   Separator as PanelSeparator,
+  type GroupImperativeHandle,
   type Layout,
   type LayoutChangedMeta,
 } from "react-resizable-panels";
@@ -13,9 +24,10 @@ import { observeResize } from "../lib/observeResize";
 import { cn } from "../lib/utils";
 import { useQuietThreadShell } from "../state/entities";
 import { CAM_COLOR_STYLES } from "./camColors";
-import { useCamDragStore } from "./camDragState";
 import { CamCell } from "./CamCell";
-import { CAM_MIN_WIDTH_PX, useOpenCam } from "./camsRoute";
+import { CamStatusIndicator } from "./CamStatusIndicator";
+import type { CamsGridRenderHost } from "./camsFrameContext";
+import { useOpenCam } from "./camsRoute";
 import { useCamsStore } from "./camsStore";
 import {
   layoutRects,
@@ -26,7 +38,49 @@ import {
   type CamSplit,
 } from "./camsTree";
 
-const COMPOSER_OVERLAY_BOTTOM_INSET_PX = 168;
+const CAM_MIN_WIDTH_PX = 320;
+const FALLBACK_COMPOSER_OVERLAY_INSET_PX = 128;
+
+interface DraggingCam {
+  readonly camsId: string;
+  readonly camId: string;
+}
+
+interface CamDragContextValue {
+  readonly draggingCam: DraggingCam | null;
+  readonly startCamDrag: (camsId: string, camId: string) => void;
+  readonly endCamDrag: () => void;
+}
+
+const NOOP_DRAG_CONTEXT: CamDragContextValue = {
+  draggingCam: null,
+  startCamDrag: () => {},
+  endCamDrag: () => {},
+};
+
+const CamDragContext = createContext<CamDragContextValue>(NOOP_DRAG_CONTEXT);
+
+export function useCamDrag(): CamDragContextValue {
+  return useContext(CamDragContext);
+}
+
+/** Max number of cams laid out side-by-side horizontally anywhere in the split tree. */
+function maxHorizontalColumns(node: CamNode): number {
+  if (node.kind === "cam") return 1;
+  if (node.direction === "row") {
+    let total = 0;
+    for (const child of node.children) {
+      total += maxHorizontalColumns(child);
+    }
+    return total;
+  }
+  let widest = 1;
+  for (const child of node.children) {
+    const childCols = maxHorizontalColumns(child);
+    if (childCols > widest) widest = childCols;
+  }
+  return widest;
+}
 
 function isBottomEdgeCam(rect: { readonly y: number; readonly h: number } | undefined): boolean {
   return rect !== undefined && rect.y + rect.h >= 1 - 1e-6;
@@ -36,22 +90,23 @@ export interface CamsGridProps {
   readonly camsId: string;
   readonly focusedCamId: string;
   readonly hostRef: ScopedThreadRef;
+  readonly host?: CamsGridRenderHost | undefined;
 }
 
-export function CamsGrid({ camsId, focusedCamId, hostRef }: CamsGridProps) {
+export function CamsGrid({ camsId, focusedCamId, hostRef, host }: CamsGridProps) {
   const gt = useGT();
   const containerRef = useRef<HTMLDivElement | null>(null);
   const [containerWidth, setContainerWidth] = useState(0);
+  const [draggingCam, setDraggingCam] = useState<DraggingCam | null>(null);
   const [selectedEmptyTab, setSelectedEmptyTab] = useState<{
     readonly camsId: string;
     readonly focusedCamId: string;
     readonly camId: string;
   } | null>(null);
   const camsEntry = useCamsStore((state) => state.cams[camsId]);
-  const draggingCam = useCamDragStore((state) => state.draggingCam);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- observes grid container width via observeResize to toggle narrow tab fallback
-  useEffect(() => {
+  useLayoutEffect(() => {
     const element = containerRef.current;
     if (!element) return;
     const updateWidth = (width: number) => {
@@ -67,20 +122,31 @@ export function CamsGrid({ camsId, focusedCamId, hostRef }: CamsGridProps) {
     });
   }, []);
 
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- clears local cam drag state if dragend/drop fires after the source header unmounts
+  useEffect(() => {
+    if (draggingCam === null) return;
+    const clear = () => setDraggingCam(null);
+    window.addEventListener("dragend", clear);
+    window.addEventListener("drop", clear);
+    return () => {
+      window.removeEventListener("dragend", clear);
+      window.removeEventListener("drop", clear);
+    };
+  }, [draggingCam]);
+
   if (!camsEntry) {
     return null;
   }
 
   const cams = listCams(camsEntry.root);
   const rects = layoutRects(camsEntry.root);
-  let minWidthFraction = 1;
-  for (const rect of rects.values()) {
-    if (rect.w < minWidthFraction) {
-      minWidthFraction = rect.w;
-    }
-  }
+  const columns = maxHorizontalColumns(camsEntry.root);
+  // Base narrow fallback on structural column capacity so dragging a divider never traps the user in tabs.
   const isNarrow =
-    containerWidth > 0 && cams.length > 1 && minWidthFraction * containerWidth < CAM_MIN_WIDTH_PX;
+    containerWidth > 0 &&
+    cams.length > 1 &&
+    columns > 1 &&
+    containerWidth < columns * CAM_MIN_WIDTH_PX;
 
   const focusedCam = cams.find((cam) => cam.id === focusedCamId) ?? cams[0] ?? null;
   const activeEmptyCam =
@@ -91,8 +157,8 @@ export function CamsGrid({ camsId, focusedCamId, hostRef }: CamsGridProps) {
       : null;
   const activeNarrowCam = activeEmptyCam ?? focusedCam;
   const maximizedCam =
-    !isNarrow && camsEntry.maximizedCamId !== null
-      ? (cams.find((cam) => cam.id === camsEntry.maximizedCamId) ?? null)
+    !isNarrow && cams.length > 1 && camsEntry.maximizedCamId !== null
+      ? (cams.find((cam) => cam.id === camsEntry.maximizedCamId && cam.threadRef !== null) ?? null)
       : null;
   const showEdgeDropStrips =
     draggingCam !== null &&
@@ -101,65 +167,101 @@ export function CamsGrid({ camsId, focusedCamId, hostRef }: CamsGridProps) {
     maximizedCam === null &&
     cams.length > 1;
 
+  const bottomOverlayInsetPx =
+    host && host.composerOverlayHeightPx > 0
+      ? host.composerOverlayHeightPx
+      : FALLBACK_COMPOSER_OVERLAY_INSET_PX;
+
+  const dragContext: CamDragContextValue = {
+    draggingCam,
+    startCamDrag: (dragCamsId, dragCamId) =>
+      setDraggingCam({ camsId: dragCamsId, camId: dragCamId }),
+    endCamDrag: () => setDraggingCam(null),
+  };
+
+  const handleTabListKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+    const tabs = Array.from(
+      event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]'),
+    );
+    const activeIndex = tabs.indexOf(document.activeElement as HTMLButtonElement);
+    if (activeIndex === -1 || tabs.length < 2) return;
+    event.preventDefault();
+    const delta = event.key === "ArrowRight" ? 1 : -1;
+    const nextTab = tabs[(activeIndex + delta + tabs.length) % tabs.length];
+    nextTab?.focus();
+    nextTab?.click();
+  };
+
   return (
-    <div
-      ref={containerRef}
-      data-cams-grid={camsId}
-      data-cams-layout={isNarrow ? "tabs" : maximizedCam ? "maximized" : "split"}
-      className="relative flex min-h-0 flex-1 flex-col overflow-hidden"
-    >
-      {isNarrow && activeNarrowCam ? (
-        <>
-          <div
-            role="tablist"
-            aria-label={gt`Open cams`}
-            data-cams-tab-fallback="true"
-            className="flex h-9 shrink-0 items-center gap-1 overflow-x-auto border-b border-border/60 bg-muted/20 px-2"
-          >
-            {cams.map((cam) => (
-              <CamsNarrowTab
-                key={cam.id}
+    <CamDragContext value={dragContext}>
+      <div
+        ref={containerRef}
+        data-cams-grid={camsId}
+        data-cams-layout={isNarrow ? "tabs" : maximizedCam ? "maximized" : "split"}
+        className="relative flex min-h-0 flex-1 flex-col overflow-hidden"
+      >
+        {isNarrow && activeNarrowCam ? (
+          <>
+            <div
+              role="tablist"
+              aria-label={gt`Open cams`}
+              data-cams-tab-fallback="true"
+              onKeyDown={handleTabListKeyDown}
+              className="flex h-9 shrink-0 items-center gap-1 overflow-x-auto border-b border-border/60 bg-muted/20 px-2"
+            >
+              {cams.map((cam) => (
+                <CamsNarrowTab
+                  key={cam.id}
+                  camsId={camsId}
+                  cam={cam}
+                  focused={cam.id === activeNarrowCam.id}
+                  onSelectEmpty={() => setSelectedEmptyTab({ camsId, focusedCamId, camId: cam.id })}
+                  onSelectThreaded={() => setSelectedEmptyTab(null)}
+                />
+              ))}
+            </div>
+            <div role="tabpanel" className="flex min-h-0 flex-1 flex-col overflow-hidden">
+              <CamCell
                 camsId={camsId}
-                cam={cam}
-                focused={cam.id === activeNarrowCam.id}
-                onSelectEmpty={() => setSelectedEmptyTab({ camsId, focusedCamId, camId: cam.id })}
-                onSelectThreaded={() => setSelectedEmptyTab(null)}
+                cam={activeNarrowCam}
+                focused={activeNarrowCam.id === focusedCamId}
+                hostRef={hostRef}
+                host={host}
+                allowMaximize={false}
+                extraBottomInsetPx={bottomOverlayInsetPx}
               />
-            ))}
-          </div>
-          <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+            </div>
+          </>
+        ) : maximizedCam ? (
+          <div className="flex h-full min-h-0 flex-1 flex-col">
             <CamCell
               camsId={camsId}
-              cam={activeNarrowCam}
-              focused={activeNarrowCam.id === focusedCamId}
+              cam={maximizedCam}
+              focused={maximizedCam.id === focusedCamId}
               hostRef={hostRef}
-              extraBottomInsetPx={COMPOSER_OVERLAY_BOTTOM_INSET_PX}
+              host={host}
+              allowMaximize
+              extraBottomInsetPx={bottomOverlayInsetPx}
             />
           </div>
-        </>
-      ) : maximizedCam ? (
-        <div className="flex h-full min-h-0 flex-1 flex-col">
-          <CamCell
+        ) : (
+          <CamsSplitNode
             camsId={camsId}
-            cam={maximizedCam}
-            focused={maximizedCam.id === focusedCamId}
+            node={camsEntry.root}
+            focusedCamId={focusedCamId}
             hostRef={hostRef}
-            extraBottomInsetPx={COMPOSER_OVERLAY_BOTTOM_INSET_PX}
+            host={host}
+            rects={rects}
+            containerWidth={containerWidth}
+            bottomOverlayInsetPx={bottomOverlayInsetPx}
           />
-        </div>
-      ) : (
-        <CamsSplitNode
-          camsId={camsId}
-          node={camsEntry.root}
-          focusedCamId={focusedCamId}
-          hostRef={hostRef}
-          rects={rects}
-        />
-      )}
-      {showEdgeDropStrips ? (
-        <CamsGridEdgeDropStrips camsId={camsId} sourceCamId={draggingCam.camId} />
-      ) : null}
-    </div>
+        )}
+        {showEdgeDropStrips ? (
+          <CamsGridEdgeDropStrips camsId={camsId} sourceCamId={draggingCam.camId} />
+        ) : null}
+      </div>
+    </CamDragContext>
   );
 }
 
@@ -187,6 +289,7 @@ function CamsGridEdgeDropStrips({
   readonly sourceCamId: string;
 }) {
   const [hoveredSide, setHoveredSide] = useState<CamDropSide | null>(null);
+  const { endCamDrag } = useCamDrag();
 
   const handleDragOver = (side: CamDropSide) => (event: DragEvent<HTMLDivElement>) => {
     event.preventDefault();
@@ -209,7 +312,7 @@ function CamsGridEdgeDropStrips({
     event.preventDefault();
     setHoveredSide(null);
     useCamsStore.getState().moveCamToEdge(camsId, sourceCamId, side);
-    useCamDragStore.getState().endCamDrag();
+    endCamDrag();
   };
 
   return (
@@ -219,7 +322,7 @@ function CamsGridEdgeDropStrips({
           aria-hidden
           data-cams-grid-edge-preview={hoveredSide}
           className={cn(
-            "pointer-events-none absolute z-40 rounded-sm border-2 border-primary bg-primary/20 transition-all",
+            "pointer-events-none absolute z-40 rounded-sm border-2 border-primary bg-primary/20 transition-opacity",
             GRID_EDGE_PREVIEW_CLASS[hoveredSide],
           )}
         />
@@ -271,6 +374,7 @@ function CamsNarrowTab({
     <button
       type="button"
       role="tab"
+      tabIndex={focused ? 0 : -1}
       aria-selected={focused}
       data-cam-tab={cam.id}
       onClick={handleClick}
@@ -281,7 +385,7 @@ function CamsNarrowTab({
           : "border-transparent text-muted-foreground hover:bg-accent/50 hover:text-foreground",
       )}
     >
-      <span aria-hidden className={cn("size-2 shrink-0 rounded-full", colorStyle.dotClass)} />
+      <CamStatusIndicator color={cam.color} focused={focused} thread={thread} variant="sidebar" />
       <span className="min-w-0 truncate">{label}</span>
     </button>
   );
@@ -292,13 +396,19 @@ function CamsSplitNode({
   node,
   focusedCamId,
   hostRef,
+  host,
   rects,
+  containerWidth,
+  bottomOverlayInsetPx,
 }: {
   readonly camsId: string;
   readonly node: CamNode;
   readonly focusedCamId: string;
   readonly hostRef: ScopedThreadRef;
+  readonly host?: CamsGridRenderHost | undefined;
   readonly rects: ReadonlyMap<string, { readonly y: number; readonly h: number }>;
+  readonly containerWidth: number;
+  readonly bottomOverlayInsetPx: number;
 }) {
   if (node.kind === "cam") {
     const isFocused = node.id === focusedCamId;
@@ -308,9 +418,9 @@ function CamsSplitNode({
         cam={node}
         focused={isFocused}
         hostRef={hostRef}
-        extraBottomInsetPx={
-          isBottomEdgeCam(rects.get(node.id)) ? COMPOSER_OVERLAY_BOTTOM_INSET_PX : 0
-        }
+        host={host}
+        allowMaximize
+        extraBottomInsetPx={isBottomEdgeCam(rects.get(node.id)) ? bottomOverlayInsetPx : 0}
       />
     );
   }
@@ -321,7 +431,10 @@ function CamsSplitNode({
       split={node}
       focusedCamId={focusedCamId}
       hostRef={hostRef}
+      host={host}
       rects={rects}
+      containerWidth={containerWidth}
+      bottomOverlayInsetPx={bottomOverlayInsetPx}
     />
   );
 }
@@ -331,17 +444,43 @@ function CamsSplitGroup({
   split,
   focusedCamId,
   hostRef,
+  host,
   rects,
+  containerWidth,
+  bottomOverlayInsetPx,
 }: {
   readonly camsId: string;
   readonly split: CamSplit;
   readonly focusedCamId: string;
   readonly hostRef: ScopedThreadRef;
+  readonly host?: CamsGridRenderHost | undefined;
   readonly rects: ReadonlyMap<string, { readonly y: number; readonly h: number }>;
+  readonly containerWidth: number;
+  readonly bottomOverlayInsetPx: number;
 }) {
   const isRow = split.direction === "row";
-  const structureKey = `${split.id}:${split.children.map((child) => child.id).join(",")}`;
+  const groupRef = useRef<GroupImperativeHandle | null>(null);
+  const lastStructureKeyRef = useRef<string | null>(null);
+  const structureKey = split.children.map((child) => child.id).join(",");
   const fallbackSize = 100 / split.children.length;
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- updates panel sizes imperatively when children change so sibling ChatViews stay mounted
+  useLayoutEffect(() => {
+    const prevKey = lastStructureKeyRef.current;
+    lastStructureKeyRef.current = structureKey;
+    if (prevKey === null || prevKey === structureKey) return;
+    const handle = groupRef.current;
+    if (!handle) return;
+    const desiredLayout: Layout = {};
+    for (let index = 0; index < split.children.length; index++) {
+      desiredLayout[split.children[index]!.id] = split.sizes[index] ?? fallbackSize;
+    }
+    try {
+      handle.setLayout(desiredLayout);
+    } catch {
+      // Panel registration may settle on the following frame during nested splits.
+    }
+  }, [fallbackSize, split.children, split.sizes, structureKey]);
 
   const handleLayoutChanged = (layout: Layout, meta: LayoutChangedMeta) => {
     if (!meta.isUserInteraction) {
@@ -354,9 +493,17 @@ function CamsSplitGroup({
     useCamsStore.getState().setSplitSizes(camsId, split.id, nextSizes);
   };
 
+  const maxSafeMinPercent = Math.floor(100 / split.children.length);
+  const minPanelPercent = isRow
+    ? Math.min(
+        maxSafeMinPercent,
+        containerWidth > 0 ? Math.max(10, Math.ceil((220 / containerWidth) * 100)) : 10,
+      )
+    : Math.min(10, maxSafeMinPercent);
+
   return (
     <Group
-      key={structureKey}
+      groupRef={groupRef}
       id={split.id}
       orientation={isRow ? "horizontal" : "vertical"}
       onLayoutChanged={handleLayoutChanged}
@@ -379,7 +526,7 @@ function CamsSplitGroup({
             <Panel
               id={child.id}
               defaultSize={`${defaultPercent}%`}
-              minSize="10%"
+              minSize={`${minPanelPercent}%`}
               className="flex min-h-0 min-w-0 flex-col"
             >
               <CamsSplitNode
@@ -387,7 +534,10 @@ function CamsSplitGroup({
                 node={child}
                 focusedCamId={focusedCamId}
                 hostRef={hostRef}
+                host={host}
                 rects={rects}
+                containerWidth={containerWidth}
+                bottomOverlayInsetPx={bottomOverlayInsetPx}
               />
             </Panel>
           </Fragment>

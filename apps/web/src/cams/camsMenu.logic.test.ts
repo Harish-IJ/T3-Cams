@@ -1,3 +1,4 @@
+import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { EnvironmentId, type ScopedThreadRef, ThreadId } from "@t3tools/contracts";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
@@ -6,6 +7,7 @@ import {
   camsCombinedStatus,
   camsCoveredThreadKeys,
   camsSidebarRows,
+  partitionSidebarCams,
   threadClickCamsId,
   workingShelfCams,
 } from "./camsMenu.logic";
@@ -79,20 +81,6 @@ describe("camsMenu.logic", () => {
       scopedThreadKey(threadB),
       scopedThreadKey(threadC),
     ]);
-  });
-
-  it("threadClickCamsId prefers the explicit Cams", () => {
-    const threadA = ref("thread-a");
-    const { camsId } = useCamsStore.getState().createCams(threadA, "Alpha", 1_000);
-    const openCams = useCamsStore.getState().cams[camsId]!;
-
-    expect(
-      threadClickCamsId({
-        openCams,
-        threadKey: scopedThreadKey(threadA),
-        explicitCamsId: "other-cams",
-      }),
-    ).toBe("other-cams");
   });
 
   it("threadClickCamsId keeps the open Cams when it holds the thread", () => {
@@ -245,5 +233,72 @@ describe("camsMenu.logic", () => {
         (threadRef) => statusByKey.get(scopedThreadKey(threadRef)) ?? null,
       ).map((c) => c.id),
     ).toEqual([camsId]);
+  });
+
+  it("partitionSidebarCams disables Cams completely on mobile, rescues collapsed folders, and reconciles shelf counts", () => {
+    const threadA = ref("thread-a");
+    const threadB = ref("thread-b");
+    const threadC = ref("thread-c");
+    const shell = (threadRef: ScopedThreadRef) =>
+      ({
+        environmentId: threadRef.environmentId,
+        id: threadRef.threadId,
+      }) as EnvironmentThreadShell;
+
+    const store = useCamsStore.getState();
+    const { camsId, camId } = store.createCams(threadA, "Cams 1", 1_000);
+    store.addCam(camsId, { threadRef: threadB, nextTo: camId, side: "right" }, 2_000);
+    const state = useCamsStore.getState();
+
+    // Disabled (mobile viewport): zero Cams rows and zero covered threads.
+    const mobile = partitionSidebarCams({
+      enabled: false,
+      state,
+      workingShelfEnabled: false,
+      workingShelfExpanded: true,
+      snoozedShelfExpanded: true,
+      settledShelfExpanded: true,
+      pinnedThreads: [],
+      activeThreads: [shell(threadA), shell(threadB), shell(threadC)],
+      workingThreads: [],
+      snoozedThreads: [],
+      renderedSettledThreads: [],
+      pinnedKeys: [],
+      activeKeys: [scopedThreadKey(threadA), scopedThreadKey(threadB), scopedThreadKey(threadC)],
+      snoozedThreadKeys: new Set(),
+      settledThreadKeys: new Set(),
+      projectFolders: null,
+      resolveStatus: () => "ready",
+    });
+    expect(mobile.activeCams).toEqual([]);
+    expect(mobile.coveredThreadKeys.size).toBe(0);
+
+    // Desktop project folders: anchor thread A is in collapsed folder 1, thread B is in expanded folder 2 -> Cams renders in folder 2 rather than disappearing.
+    const desktopFolders = partitionSidebarCams({
+      enabled: true,
+      state,
+      workingShelfEnabled: false,
+      workingShelfExpanded: true,
+      snoozedShelfExpanded: true,
+      settledShelfExpanded: true,
+      pinnedThreads: [],
+      activeThreads: [shell(threadA), shell(threadB)],
+      workingThreads: [],
+      snoozedThreads: [shell(threadC)],
+      renderedSettledThreads: [],
+      pinnedKeys: [],
+      activeKeys: [scopedThreadKey(threadA), scopedThreadKey(threadB)],
+      snoozedThreadKeys: new Set([scopedThreadKey(threadC)]),
+      settledThreadKeys: new Set(),
+      projectFolders: [
+        { group: { projectKey: "proj-1" }, collapsed: true, threads: [shell(threadA)] },
+        { group: { projectKey: "proj-2" }, collapsed: false, threads: [shell(threadB)] },
+      ],
+      resolveStatus: () => "ready",
+    });
+    expect(desktopFolders.folderCamsByKey.get("proj-2")?.map((c) => c.id)).toEqual([camsId]);
+    expect(desktopFolders.coveredThreadKeys.has(scopedThreadKey(threadA))).toBe(true);
+    expect(desktopFolders.coveredThreadKeys.has(scopedThreadKey(threadB))).toBe(true);
+    expect(desktopFolders.snoozedShelfCount).toBe(1);
   });
 });

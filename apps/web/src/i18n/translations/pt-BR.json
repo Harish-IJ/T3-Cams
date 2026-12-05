@@ -6058,11 +6058,11 @@
   "ca5a270c1caeaffe": "Open cams",
   "98c654924ec8b189": "Cams name",
   "62430a10261a50af": "Concluir thread",
-  "cc694b0d1e54b3ba": "No messages yet",
   "c8f1a564df775b96": "Renomear",
   "a3af2a6f11977da5": "Delete Cams",
   "a1a4f3ef73c63959": "Collapse Cams",
   "293bd771cb39a5e6": "Expand Cams",
+  "f8565d3c5c99036d": "Cams",
   "9e8470dfcf1004d6": "Concluir thread",
   "631148a5f0ef4a47": "Split cam right",
   "bd7ffebfc7b80cf1": "Split cam down",
@@ -6070,7 +6070,6 @@
   "2069b294f7faf28f": "Pick a thread, drop one here, or start a new thread.",
   "aed763efb0a6d555": "New thread",
   "1def7da6605df6de": "Recent threads",
-  "f8565d3c5c99036d": "Cams",
   "7ea4f472d83b1ff5": "1 cam",
   "98dda7d31599c71d": [["count"], " cams"],
   "4be850a7855406ff": "Sky",
@@ -6084,7 +6083,13 @@
   "385dd9fbd9676a84": "Pink",
   "4af03da00fd46bb5": "Teal",
   "372bb665154108e5": "Many cams open",
-  "0fc2a101bc20b9af": "You have {count} cams open. Consider closing some or switching them to live feed for smoother performance.",
+  "20ffe1af75537cd4": [
+    "Você tem ",
+    ["count"],
+    " cams abertas. Considere fechar algumas para um desempenho mais fluido."
+  ],
+  "54f7dace038a1165": [["name"], " excluído"],
+  "c9d86f68f5e2e61f": "Desfazer",
   "fe1dd442722d35a9": "Não foi possível ler o estado do vínculo com o T3 Connect.",
   "1bd3d2043eeca3bf": "Não foi possível abrir o armazenamento da chave DPoP.",
   "2921b05cd53a6a10": "Não foi possível ler a chave DPoP.",
@@ -8641,7 +8646,6 @@
     ]
   ],
   "5c08b15651d839e7": [["shortcut"], " para desfazer"],
-  "c9d86f68f5e2e61f": "Desfazer",
   "5516c7d05e9e9565": [["summary"], ", ", ["label"]],
   "1cb8a5dbdef2d085": [
     "A API da área de transferência não está disponível ao copiar ",

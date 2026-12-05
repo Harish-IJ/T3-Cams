@@ -10,10 +10,10 @@ import {
   type ScopedThreadRef,
 } from "@t3tools/contracts";
 import type { TimestampFormat } from "@t3tools/contracts/settings";
+import { backgroundWorkHoldsCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import { T, useGT, useMessages } from "gt-react";
 import { CheckIcon, ChevronRightIcon } from "lucide-react";
 import {
-  memo,
   useRef,
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
@@ -24,46 +24,50 @@ import {
   hasUnseenCompletion,
   resolveSidebarRowStatus,
   resolveThreadStatusPill,
-  type SidebarThreadStatus,
 } from "../components/Sidebar.logic";
 import type { SnoozePreset } from "../components/Sidebar.snooze";
 import { SnoozeMenuButton } from "../components/sidebar/SidebarThreadRow";
+import { Button } from "../components/ui/button";
 import { SharedTooltipTrigger } from "../components/ui/shared-tooltip";
 import { contextMenuSourceOf } from "../contextMenuSource";
 import { useIncrementalTimelineEntries } from "../hooks/useIncrementalTimelineEntries";
+import { useNowMinute } from "../hooks/useNowMinute";
 import { cn } from "../lib/utils";
 import { readLocalApi } from "../localApi";
-import { readThreadShell, useProject, useThreadVisibleTurnItems } from "../state/entities";
+import { readThreadShell, useProject, useTimelineVisibleTurnItems } from "../state/entities";
 import { useEnvironmentScopeDenied } from "../state/session";
 import type { ChatMessage } from "../types";
-import { CamStatusIndicator, resolveCamThreadActivity } from "./CamStatusIndicator";
+import { deleteCamsWithUndo } from "./camsActions";
 import { lastPrintedLine } from "./camLastLine";
+import { camsCombinedStatus } from "./camsMenu.logic";
 import { useOpenCam } from "./camsRoute";
-import { type Cams, type CamsStatus, combineCamsStatus, useCamsStore } from "./camsStore";
+import { CamStatusIndicator, resolveCamThreadActivity } from "./CamStatusIndicator";
+import { type Cams, type CamsStatus, useCamsStore } from "./camsStore";
 import { type CamLeaf, listCams } from "./camsTree";
 
 type CamsContextMenuId = "rename" | "delete";
 
 const EMPTY_MESSAGES: ReadonlyArray<ChatMessage> = Object.freeze([]);
 
-export interface CamsSidebarRowProps {
+interface CamsSidebarRowProps {
   readonly cams: Cams;
   readonly active: boolean;
-  readonly focusedThreadKey?: string | null;
+  readonly focusedThreadKey?: string | null | undefined;
   readonly threadByKey: ReadonlyMap<string, EnvironmentThreadShell>;
-  readonly timestampFormat?: TimestampFormat;
-  readonly snoozeNow?: string;
-  readonly supportsTriage?: (environmentId: EnvironmentId) => boolean;
-  readonly onSettleThread?: (threadRef: ScopedThreadRef) => void;
-  readonly onSnoozeThread?: (
-    threadRef: ScopedThreadRef,
-    preset: Pick<SnoozePreset, "snoozedUntil">,
-  ) => void;
-  readonly onThreadContextMenu?: (
-    threadRef: ScopedThreadRef,
-    position: { x: number; y: number },
-    source: ContextMenuSource,
-  ) => void;
+  readonly timestampFormat?: TimestampFormat | undefined;
+  readonly snoozeNow?: string | undefined;
+  readonly supportsTriage?: ((environmentId: EnvironmentId) => boolean) | undefined;
+  readonly onSettleThread?: ((threadRef: ScopedThreadRef) => void) | undefined;
+  readonly onSnoozeThread?:
+    | ((threadRef: ScopedThreadRef, preset: Pick<SnoozePreset, "snoozedUntil">) => void)
+    | undefined;
+  readonly onThreadContextMenu?:
+    | ((
+        threadRef: ScopedThreadRef,
+        position: { x: number; y: number },
+        source: ContextMenuSource,
+      ) => void)
+    | undefined;
 }
 
 const STATUS_DOT_CLASS: Record<CamsStatus, string> = {
@@ -136,7 +140,7 @@ interface CamsSidebarChildRowProps {
     | undefined;
 }
 
-const CamsSidebarChildRow = memo(function CamsSidebarChildRow({
+function CamsSidebarChildRow({
   camsId,
   cam,
   thread,
@@ -152,10 +156,9 @@ const CamsSidebarChildRow = memo(function CamsSidebarChildRow({
   const gt = useGT();
   const messages = useMessages();
   const [snoozeMenuOpenRaw, setSnoozeMenuOpen] = useState(false);
-  const [fallbackNow] = useState(() => new Date().toISOString());
 
   const threadKey = scopedThreadKey(cam.threadRef);
-  const visibleTurnItems = useThreadVisibleTurnItems(cam.threadRef);
+  const visibleTurnItems = useTimelineVisibleTurnItems(cam.threadRef);
   const timelineEntries = useIncrementalTimelineEntries(threadKey, {
     visibleTurnItems,
     optimisticMessages: EMPTY_MESSAGES,
@@ -165,13 +168,15 @@ const CamsSidebarChildRow = memo(function CamsSidebarChildRow({
     thread ? scopeProjectRef(thread.environmentId, thread.projectId) : null,
   );
   const workspaceRoot = thread?.worktreePath ?? project?.workspaceRoot ?? undefined;
-  const lastLine = lastPrintedLine(timelineEntries, workspaceRoot);
+  const lastLine =
+    visibleTurnItems.length > 0 ? lastPrintedLine(timelineEntries, workspaceRoot) : null;
 
   const canTriageThread = !useEnvironmentScopeDenied(
     cam.threadRef.environmentId,
     AuthOrchestrationOperateScope,
   );
-  const effectiveSnoozeNow = snoozeNow ?? fallbackNow;
+  const nowMinute = useNowMinute();
+  const effectiveSnoozeNow = snoozeNow ?? nowMinute;
   const showSnoozeButton =
     thread !== null &&
     canTriageThread &&
@@ -195,28 +200,16 @@ const CamsSidebarChildRow = memo(function CamsSidebarChildRow({
     thread !== null &&
     hasUnseenCompletion(thread) &&
     resolveSidebarRowStatus(thread) === "ready" &&
+    !backgroundWorkHoldsCompletion(thread.pendingBackgroundTasks ?? []) &&
     !(thread.interactionMode === "plan" && thread.hasActionableProposedPlan);
   const statusPill =
     rawStatusPill !== null && !isWorking && !isCompletedPill ? rawStatusPill : null;
 
-  const handleKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
-    if (event.target !== event.currentTarget) return;
-    if (event.key === "Enter" || event.key === " ") {
-      event.preventDefault();
-      onOpen(camsId, cam.id);
-    }
-  };
-
   return (
     <li className="list-none">
       <div
-        role="button"
-        tabIndex={0}
-        aria-current={focused ? "page" : undefined}
         data-cams-sidebar-child={cam.id}
         data-cams-sidebar-child-active={focused ? "true" : "false"}
-        onClick={() => onOpen(camsId, cam.id)}
-        onKeyDown={handleKeyDown}
         onContextMenu={(event) => {
           if (!onThreadContextMenu) return;
           event.preventDefault();
@@ -228,99 +221,108 @@ const CamsSidebarChildRow = memo(function CamsSidebarChildRow({
           );
         }}
         className={cn(
-          "group/cams-child flex w-full cursor-pointer flex-col gap-0.5 rounded-md px-2 py-1.5 text-left transition-colors outline-none select-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+          "group/cams-child relative flex w-full items-start gap-1 rounded-md px-2 py-1.5 text-left transition-colors select-none",
           focused
             ? "bg-accent text-foreground"
             : "text-muted-foreground hover:bg-accent/60 hover:text-foreground",
         )}
       >
-        <div className="relative flex min-h-4 items-center gap-1.5">
-          <CamStatusIndicator
-            color={cam.color}
-            focused={focused}
-            thread={thread}
-            variant="sidebar"
-          />
-          <span
-            className={cn(
-              "min-w-0 flex-1 truncate text-xs font-medium",
-              focused ? "text-foreground" : "text-sidebar-foreground",
-            )}
-          >
-            {title}
-          </span>
-          {statusPill !== null || hasRowActions ? (
-            <span className="relative flex shrink-0 items-center">
-              {statusPill !== null ? (
-                <span
-                  data-cams-sidebar-child-status={cam.id}
-                  className={cn(
-                    "inline-flex shrink-0 items-center gap-1 text-3xs font-medium",
-                    statusPill.colorClass,
-                    hasRowActions &&
-                      "group-hover/cams-child:opacity-0 group-focus-within/cams-child:opacity-0",
-                    snoozeMenuOpen && "opacity-0",
-                  )}
-                >
-                  <span aria-hidden className={cn("size-1.5 rounded-full", statusPill.dotClass)} />
-                  {messages(statusPill.label)}
-                </span>
-              ) : null}
-              {hasRowActions ? (
-                <span
-                  className={cn(
-                    "pointer-events-none flex items-center opacity-0 transition-opacity group-hover/cams-child:pointer-events-auto group-hover/cams-child:opacity-100 group-focus-within/cams-child:pointer-events-auto group-focus-within/cams-child:opacity-100",
-                    statusPill !== null && "absolute right-0",
-                    snoozeMenuOpen && "pointer-events-auto opacity-100",
-                  )}
-                >
-                  {showSnoozeButton ? (
-                    <SnoozeMenuButton
-                      open={snoozeMenuOpen}
-                      onOpenChange={setSnoozeMenuOpen}
-                      onSnooze={(preset) => onSnoozeThread(cam.threadRef, preset)}
-                      timestampFormat={timestampFormat}
-                      environmentId={cam.threadRef.environmentId}
-                    />
-                  ) : null}
-                  {showSettleButton ? (
-                    <SharedTooltipTrigger
-                      side="right"
-                      render={
-                        <button
-                          type="button"
-                          aria-label={gt`Settle thread`}
-                          onClick={(event) => {
-                            event.preventDefault();
-                            event.stopPropagation();
-                            onSettleThread(cam.threadRef);
-                          }}
-                          className="inline-flex cursor-pointer items-center rounded-md bg-transparent px-1.5 py-0.5 text-xs text-muted-foreground hover:text-foreground"
-                        />
-                      }
-                      label={
-                        <>
-                          <T>Settle thread</T>
-                        </>
-                      }
-                    >
-                      <CheckIcon className="size-3" />
-                    </SharedTooltipTrigger>
-                  ) : null}
-                </span>
-              ) : null}
+        <button
+          type="button"
+          aria-current={focused ? "page" : undefined}
+          onClick={() => onOpen(camsId, cam.id)}
+          className="flex min-w-0 flex-1 cursor-pointer flex-col gap-0.5 rounded-sm text-left outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+        >
+          <span className="flex min-h-4 w-full items-center gap-1.5">
+            <CamStatusIndicator
+              color={cam.color}
+              focused={focused}
+              thread={thread}
+              variant="sidebar"
+            />
+            <span
+              className={cn(
+                "min-w-0 flex-1 truncate text-xs font-medium",
+                focused ? "text-foreground" : "text-sidebar-foreground",
+              )}
+            >
+              {title}
             </span>
+          </span>
+          {lastLine !== null ? (
+            <span className="w-full truncate pl-5 text-2xs text-muted-foreground">{lastLine}</span>
           ) : null}
-        </div>
-        <div className="truncate pl-5 text-2xs text-muted-foreground">
-          {lastLine ?? gt`No messages yet`}
-        </div>
+        </button>
+
+        {statusPill !== null || hasRowActions ? (
+          <span className="relative flex min-h-4 shrink-0 items-center">
+            {statusPill !== null ? (
+              <span
+                data-cams-sidebar-child-status={cam.id}
+                className={cn(
+                  "inline-flex shrink-0 items-center gap-1 text-3xs font-medium",
+                  statusPill.colorClass,
+                  hasRowActions &&
+                    "group-hover/cams-child:opacity-0 group-focus-within/cams-child:opacity-0",
+                  snoozeMenuOpen && "opacity-0",
+                )}
+              >
+                <span aria-hidden className={cn("size-1.5 rounded-full", statusPill.dotClass)} />
+                {messages(statusPill.label)}
+              </span>
+            ) : null}
+            {hasRowActions ? (
+              <span
+                className={cn(
+                  "pointer-events-none flex items-center opacity-0 transition-opacity group-hover/cams-child:pointer-events-auto group-hover/cams-child:opacity-100 group-focus-within/cams-child:pointer-events-auto group-focus-within/cams-child:opacity-100",
+                  statusPill !== null && "absolute right-0",
+                  snoozeMenuOpen && "pointer-events-auto opacity-100",
+                )}
+              >
+                {showSnoozeButton ? (
+                  <SnoozeMenuButton
+                    open={snoozeMenuOpen}
+                    onOpenChange={setSnoozeMenuOpen}
+                    onSnooze={(preset) => onSnoozeThread(cam.threadRef, preset)}
+                    timestampFormat={timestampFormat}
+                    environmentId={cam.threadRef.environmentId}
+                  />
+                ) : null}
+                {showSettleButton ? (
+                  <SharedTooltipTrigger
+                    side="right"
+                    render={
+                      <Button
+                        type="button"
+                        variant="ghost-muted"
+                        size="icon-micro"
+                        aria-label={gt`Settle thread`}
+                        onClick={(event) => {
+                          event.preventDefault();
+                          event.stopPropagation();
+                          onSettleThread(cam.threadRef);
+                        }}
+                      />
+                    }
+                    label={
+                      <>
+                        <T>Settle thread</T>
+                      </>
+                    }
+                  >
+                    <CheckIcon className="size-3" />
+                  </SharedTooltipTrigger>
+                ) : null}
+              </span>
+            ) : null}
+          </span>
+        ) : null}
       </div>
     </li>
   );
-});
+}
 
-export function CamsSidebarRow({
+function CamsSidebarRow({
   cams,
   active,
   focusedThreadKey = null,
@@ -342,16 +344,11 @@ export function CamsSidebarRow({
     (cam): cam is typeof cam & { readonly threadRef: ScopedThreadRef } => cam.threadRef !== null,
   );
 
-  const childStatuses: Array<SidebarThreadStatus> = [];
-  for (const cam of threadedCams) {
-    const threadKey = scopedThreadKey(cam.threadRef);
-    const shell = threadByKey.get(threadKey) ?? readThreadShell(cam.threadRef);
-    if (shell) {
-      childStatuses.push(resolveSidebarRowStatus(shell));
-    }
-  }
-  const status = combineCamsStatus(childStatuses);
-  const camCount = allCams.length;
+  const status = camsCombinedStatus(cams, (threadRef) => {
+    const shell = threadByKey.get(scopedThreadKey(threadRef)) ?? readThreadShell(threadRef);
+    return shell ? resolveSidebarRowStatus(shell) : null;
+  });
+  const camCount = threadedCams.length;
 
   const startRename = () => {
     setRenamingTitle(cams.name);
@@ -370,21 +367,10 @@ export function CamsSidebarRow({
     setIsRenaming(false);
   };
 
-  const handleRowClick = () => {
-    if (isRenaming) return;
-    void openCam(cams.id);
-  };
-
-  const handleRowKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
-    if (event.target !== event.currentTarget) return;
+  const handleRowKeyDown = (event: ReactKeyboardEvent<HTMLButtonElement>) => {
     if (event.key === "F2" && !isRenaming) {
       event.preventDefault();
       startRename();
-      return;
-    }
-    if (event.key === "Enter" || event.key === " ") {
-      event.preventDefault();
-      void openCam(cams.id);
     }
   };
 
@@ -421,7 +407,7 @@ export function CamsSidebarRow({
       if (clicked.value === "rename") {
         startRename();
       } else if (clicked.value === "delete") {
-        useCamsStore.getState().deleteCams(cams.id);
+        deleteCamsWithUndo(cams.id);
       }
     })();
   };
@@ -429,16 +415,11 @@ export function CamsSidebarRow({
   return (
     <li className="list-none" data-cams-sidebar-group={cams.id}>
       <div
-        role="button"
-        tabIndex={0}
-        aria-current={active && !cams.expanded ? "page" : undefined}
         data-cams-sidebar-row={cams.id}
         data-cams-status={status}
-        onClick={handleRowClick}
-        onKeyDown={handleRowKeyDown}
         onContextMenu={handleContextMenu}
         className={cn(
-          "group/cams-row flex h-8 w-full cursor-pointer items-center gap-1.5 rounded-lg px-2 text-start text-sm transition-colors outline-none select-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+          "group/cams-row flex h-8 w-full items-center gap-1 rounded-lg px-2 text-start text-sm transition-colors select-none",
           active && !cams.expanded
             ? "bg-accent text-accent-foreground"
             : active
@@ -473,12 +454,19 @@ export function CamsSidebarRow({
             onCancel={cancelRename}
           />
         ) : (
-          <span className="min-w-0 flex-1 truncate font-medium">{cams.name}</span>
+          <button
+            type="button"
+            aria-current={active && !cams.expanded ? "page" : undefined}
+            onClick={() => void openCam(cams.id)}
+            onKeyDown={handleRowKeyDown}
+            className="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 rounded-sm text-start outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+          >
+            <span className="min-w-0 flex-1 truncate font-medium">{cams.name}</span>
+            <span className="shrink-0 tabular-nums text-2xs font-medium text-muted-foreground">
+              {camCount}
+            </span>
+          </button>
         )}
-
-        <span className="shrink-0 tabular-nums text-2xs font-medium text-muted-foreground">
-          {camCount}
-        </span>
       </div>
 
       {cams.expanded && threadedCams.length > 0 ? (
@@ -509,5 +497,59 @@ export function CamsSidebarRow({
         </ul>
       ) : null}
     </li>
+  );
+}
+
+export function CamsSidebarSection(props: {
+  readonly rows: ReadonlyArray<Cams>;
+  readonly openCamsId: string | null;
+  readonly focusedThreadKey: string | null;
+  readonly showHeader?: boolean | undefined;
+  readonly hasRemainingThreads?: boolean | undefined;
+  readonly threadByKey: ReadonlyMap<string, EnvironmentThreadShell>;
+  readonly timestampFormat?: TimestampFormat | undefined;
+  readonly snoozeNow?: string | undefined;
+  readonly supportsTriage?: ((environmentId: EnvironmentId) => boolean) | undefined;
+  readonly onSettleThread?: ((threadRef: ScopedThreadRef) => void) | undefined;
+  readonly onSnoozeThread?:
+    | ((threadRef: ScopedThreadRef, preset: Pick<SnoozePreset, "snoozedUntil">) => void)
+    | undefined;
+  readonly onThreadContextMenu?:
+    | ((
+        threadRef: ScopedThreadRef,
+        position: { x: number; y: number },
+        source: ContextMenuSource,
+      ) => void)
+    | undefined;
+}) {
+  const gt = useGT();
+  if (props.rows.length === 0) return null;
+
+  return (
+    <>
+      {props.showHeader ? (
+        <li className="list-none px-2 pt-1 pb-0.5 text-3xs font-medium tracking-wider text-muted-foreground/70 uppercase">
+          {gt`Cams`}
+        </li>
+      ) : null}
+      {props.rows.map((entry) => (
+        <CamsSidebarRow
+          key={`cams:${entry.id}`}
+          cams={entry}
+          active={props.openCamsId === entry.id}
+          focusedThreadKey={props.openCamsId === entry.id ? props.focusedThreadKey : null}
+          threadByKey={props.threadByKey}
+          timestampFormat={props.timestampFormat}
+          snoozeNow={props.snoozeNow}
+          supportsTriage={props.supportsTriage}
+          onSettleThread={props.onSettleThread}
+          onSnoozeThread={props.onSnoozeThread}
+          onThreadContextMenu={props.onThreadContextMenu}
+        />
+      ))}
+      {props.hasRemainingThreads ? (
+        <li role="separator" className="my-1.5 list-none border-t border-sidebar-border/60" />
+      ) : null}
+    </>
   );
 }

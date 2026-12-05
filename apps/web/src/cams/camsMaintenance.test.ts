@@ -2,22 +2,27 @@ import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environ
 import { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
+import { nextFocusedThreadAfterPrune, threadsToPrune } from "./CamsMaintenance";
 import type { Cams } from "./camsStore";
 import { newCamLeaf, splitCam } from "./camsTree";
-import { nextFocusedThreadAfterPrune, threadsToPrune } from "./useCamsMaintenance";
 
 const ENV_ID = EnvironmentId.make("env-1");
+const REMOTE_ENV_ID = EnvironmentId.make("env-remote");
 
-function makeRef(id: string) {
-  return scopeThreadRef(ENV_ID, ThreadId.make(id));
+function makeRef(id: string, envId: EnvironmentId = ENV_ID) {
+  return scopeThreadRef(envId, ThreadId.make(id));
 }
 
-function makeCams(id: string, threadIds: ReadonlyArray<string | null>): Cams {
-  const first = newCamLeaf(threadIds[0] === null ? null : makeRef(threadIds[0]!), "sky");
+function makeCams(
+  id: string,
+  threadIds: ReadonlyArray<string | null>,
+  envId: EnvironmentId = ENV_ID,
+): Cams {
+  const first = newCamLeaf(threadIds[0] === null ? null : makeRef(threadIds[0]!, envId), "sky");
   let root = first as Cams["root"];
   let anchorId = first.id;
   for (let i = 1; i < threadIds.length; i++) {
-    const ref = threadIds[i] === null ? null : makeRef(threadIds[i]!);
+    const ref = threadIds[i] === null ? null : makeRef(threadIds[i]!, envId);
     const leaf = newCamLeaf(ref, "emerald");
     root = splitCam(root, anchorId, "right", leaf);
     anchorId = leaf.id;
@@ -35,17 +40,27 @@ function makeCams(id: string, threadIds: ReadonlyArray<string | null>): Cams {
 }
 
 describe("threadsToPrune", () => {
-  it("nothing is pruned before all environments bootstrap", () => {
+  it("nothing is pruned when no environments are live", () => {
     const cams = [makeCams("c1", ["thread-1", "thread-2"])];
     const result = threadsToPrune({
       cams,
       shells: new Map(),
-      bootstrapped: false,
+      liveEnvironmentIds: new Set(),
     });
     expect(result).toEqual([]);
   });
 
-  it("a missing thread is pruned after bootstrap", () => {
+  it("threads on offline or non-live remote environments are never pruned", () => {
+    const cams = [makeCams("c-remote", ["thread-remote"], REMOTE_ENV_ID)];
+    const result = threadsToPrune({
+      cams,
+      shells: new Map(),
+      liveEnvironmentIds: new Set([ENV_ID]),
+    });
+    expect(result).toEqual([]);
+  });
+
+  it("a missing thread is pruned once its environment shell is live and exhaustive", () => {
     const liveRef = makeRef("thread-live");
     const missingRef = makeRef("thread-missing");
     const cams = [makeCams("c1", ["thread-live", "thread-missing", null])];
@@ -54,12 +69,24 @@ describe("threadsToPrune", () => {
     const result = threadsToPrune({
       cams,
       shells,
-      bootstrapped: true,
+      liveEnvironmentIds: new Set([ENV_ID]),
+      hasOlderSettled: () => false,
     });
     expect(result).toEqual([scopedThreadKey(missingRef)]);
   });
 
-  it("an archived thread is pruned", () => {
+  it("keeps missing threads when the environment omits older settled threads from its shell window", () => {
+    const cams = [makeCams("c1", ["thread-older-settled"])];
+    const result = threadsToPrune({
+      cams,
+      shells: new Map(),
+      liveEnvironmentIds: new Set([ENV_ID]),
+      hasOlderSettled: () => true,
+    });
+    expect(result).toEqual([]);
+  });
+
+  it("still prunes explicitly archived threads even when older settled threads exist", () => {
     const archivedRef = makeRef("thread-archived");
     const cams = [makeCams("c1", ["thread-archived"])];
     const shells = new Map([
@@ -69,7 +96,8 @@ describe("threadsToPrune", () => {
     const result = threadsToPrune({
       cams,
       shells,
-      bootstrapped: true,
+      liveEnvironmentIds: new Set([ENV_ID]),
+      hasOlderSettled: () => true,
     });
     expect(result).toEqual([scopedThreadKey(archivedRef)]);
   });
@@ -84,7 +112,7 @@ describe("threadsToPrune", () => {
     const result = threadsToPrune({
       cams,
       shells,
-      bootstrapped: true,
+      liveEnvironmentIds: new Set([ENV_ID]),
     });
     expect(result).toEqual([scopedThreadKey(deletedRef)]);
   });
@@ -97,7 +125,7 @@ describe("threadsToPrune", () => {
     const result = threadsToPrune({
       cams,
       shells,
-      bootstrapped: true,
+      liveEnvironmentIds: new Set([ENV_ID]),
     });
     expect(result).toEqual([]);
   });

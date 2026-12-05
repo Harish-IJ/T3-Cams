@@ -26,7 +26,6 @@ describe("camsCommands", () => {
   it("splitFromThread outside a Cams creates one and adds an empty cam", () => {
     const result = splitFromThread({
       threadRef: THREAD_A,
-      title: "Fix auth",
       openCamsId: null,
       side: "right",
       now: 1000,
@@ -51,7 +50,6 @@ describe("camsCommands", () => {
 
     const result = splitFromThread({
       threadRef: THREAD_A,
-      title: "Thread A",
       openCamsId: camsId,
       side: "down",
       now: 1002,
@@ -65,21 +63,23 @@ describe("camsCommands", () => {
     expect(listCams(entry.root).filter((cam) => cam.threadRef === null)).toHaveLength(1);
   });
 
-  it("focus right with no neighbour does nothing", () => {
+  it("focus right with no neighbour returns false and does not swallow the event", () => {
     const { camsId, camId } = useCamsStore.getState().createCams(THREAD_A, "Solo", 1000);
     const openCam = vi.fn();
-    const exitCams = vi.fn();
+    const navigateToCam = vi.fn();
     using register = vi.spyOn(dispatcher, "registerCommands").mockReturnValue(() => {});
 
     registerCamsCommands({
       getOpen: () => ({ camsId, focusedCamId: camId }),
-      getActiveThread: () => ({ threadRef: THREAD_A, title: "Solo" }),
+      getActiveThread: () => THREAD_A,
       openCam,
-      exitCams,
+      navigateToCam,
     });
 
     const commands = register.mock.calls[0]![0];
-    commands["cams.focusRight"]?.(fakeKeyboardEvent());
+    const event = fakeKeyboardEvent();
+    expect(commands["cams.focusRight"]?.(event)).toBe(false);
+    expect(event.preventDefault).not.toHaveBeenCalled();
     expect(openCam).not.toHaveBeenCalled();
   });
 
@@ -95,19 +95,46 @@ describe("camsCommands", () => {
       .addCam(camsId, { threadRef: THREAD_B, nextTo: emptyCamId, side: "right" }, 1002);
 
     const openCam = vi.fn();
-    const exitCams = vi.fn();
+    const navigateToCam = vi.fn();
     using register = vi.spyOn(dispatcher, "registerCommands").mockReturnValue(() => {});
 
     registerCamsCommands({
       getOpen: () => ({ camsId, focusedCamId: firstCamId }),
-      getActiveThread: () => ({ threadRef: THREAD_A, title: "Thread A" }),
+      getActiveThread: () => THREAD_A,
       openCam,
-      exitCams,
+      navigateToCam,
     });
 
     const commands = register.mock.calls[0]![0];
     commands["cams.focusRight"]?.(fakeKeyboardEvent());
     expect(openCam).toHaveBeenCalledWith(camsId, thirdCamId);
+  });
+
+  it("focus right traverses T-junction empty cams to reach a threaded cam", () => {
+    const { camsId, camId: leftCamId } = useCamsStore
+      .getState()
+      .createCams(THREAD_A, "T-junction", 1000);
+    const { camId: emptyTopRightId } = useCamsStore
+      .getState()
+      .addCam(camsId, { threadRef: null, nextTo: leftCamId, side: "right" }, 1001);
+    const { camId: bottomRightCamId } = useCamsStore
+      .getState()
+      .addCam(camsId, { threadRef: THREAD_B, nextTo: emptyTopRightId, side: "down" }, 1002);
+
+    const openCam = vi.fn();
+    const navigateToCam = vi.fn();
+    using register = vi.spyOn(dispatcher, "registerCommands").mockReturnValue(() => {});
+
+    registerCamsCommands({
+      getOpen: () => ({ camsId, focusedCamId: leftCamId }),
+      getActiveThread: () => THREAD_A,
+      openCam,
+      navigateToCam,
+    });
+
+    const commands = register.mock.calls[0]![0];
+    commands["cams.focusRight"]?.(fakeKeyboardEvent());
+    expect(openCam).toHaveBeenCalledWith(camsId, bottomRightCamId);
   });
 
   it("focus right does nothing when only an empty cam neighbor exists", () => {
@@ -119,18 +146,18 @@ describe("camsCommands", () => {
       .addCam(camsId, { threadRef: null, nextTo: firstCamId, side: "right" }, 1001);
 
     const openCam = vi.fn();
-    const exitCams = vi.fn();
+    const navigateToCam = vi.fn();
     using register = vi.spyOn(dispatcher, "registerCommands").mockReturnValue(() => {});
 
     registerCamsCommands({
       getOpen: () => ({ camsId, focusedCamId: firstCamId }),
-      getActiveThread: () => ({ threadRef: THREAD_A, title: "Thread A" }),
+      getActiveThread: () => THREAD_A,
       openCam,
-      exitCams,
+      navigateToCam,
     });
 
     const commands = register.mock.calls[0]![0];
-    commands["cams.focusRight"]?.(fakeKeyboardEvent());
+    expect(commands["cams.focusRight"]?.(fakeKeyboardEvent())).toBe(false);
     expect(openCam).not.toHaveBeenCalled();
   });
 
@@ -142,44 +169,69 @@ describe("camsCommands", () => {
       .getState()
       .addCam(camsId, { threadRef: THREAD_B, nextTo: firstCamId, side: "right" }, 1001);
 
-    let camCountDuringOpen = 0;
-    const openCam = vi.fn(() => {
-      camCountDuringOpen = listCams(useCamsStore.getState().cams[camsId]!.root).length;
+    let camCountDuringNav = 0;
+    const openCam = vi.fn();
+    const navigateToCam = vi.fn(() => {
+      camCountDuringNav = listCams(useCamsStore.getState().cams[camsId]!.root).length;
     });
-    const exitCams = vi.fn();
     using register = vi.spyOn(dispatcher, "registerCommands").mockReturnValue(() => {});
 
     registerCamsCommands({
       getOpen: () => ({ camsId, focusedCamId: secondCamId }),
-      getActiveThread: () => ({ threadRef: THREAD_B, title: "Thread B" }),
+      getActiveThread: () => THREAD_B,
       openCam,
-      exitCams,
+      navigateToCam,
     });
 
     const commands = register.mock.calls[0]![0];
     commands["cams.closeCam"]?.(fakeKeyboardEvent());
     await Promise.resolve();
 
-    expect(exitCams).not.toHaveBeenCalled();
-    expect(openCam).toHaveBeenCalledWith(camsId, firstCamId);
-    expect(camCountDuringOpen).toBe(2);
+    expect(navigateToCam).toHaveBeenCalledWith(THREAD_A, camsId);
+    expect(camCountDuringNav).toBe(2);
     expect(listCams(useCamsStore.getState().cams[camsId]!.root)).toHaveLength(1);
   });
 
-  it("toggleMaximize toggles maximizedCamId for the focused cam", () => {
-    const { camsId, camId } = useCamsStore.getState().createCams(THREAD_A, "Maximize test", 1000);
+  it("closeCam on the last threaded cam deletes the group and exits Cams", () => {
+    const { camsId, camId } = useCamsStore.getState().createCams(THREAD_A, "Solo", 1000);
     const openCam = vi.fn();
-    const exitCams = vi.fn();
+    const navigateToCam = vi.fn();
     using register = vi.spyOn(dispatcher, "registerCommands").mockReturnValue(() => {});
 
     registerCamsCommands({
       getOpen: () => ({ camsId, focusedCamId: camId }),
-      getActiveThread: () => ({ threadRef: THREAD_A, title: "Maximize test" }),
+      getActiveThread: () => THREAD_A,
       openCam,
-      exitCams,
+      navigateToCam,
     });
 
     const commands = register.mock.calls[0]![0];
+    commands["cams.closeCam"]?.(fakeKeyboardEvent());
+    expect(useCamsStore.getState().cams[camsId]).toBeUndefined();
+    expect(navigateToCam).toHaveBeenCalledWith(THREAD_A, null);
+  });
+
+  it("toggleMaximize toggles maximizedCamId for a multi-cam group and ignores a lone cam", () => {
+    const { camsId, camId } = useCamsStore.getState().createCams(THREAD_A, "Maximize test", 1000);
+    const openCam = vi.fn();
+    const navigateToCam = vi.fn();
+    using register = vi.spyOn(dispatcher, "registerCommands").mockReturnValue(() => {});
+
+    registerCamsCommands({
+      getOpen: () => ({ camsId, focusedCamId: camId }),
+      getActiveThread: () => THREAD_A,
+      openCam,
+      navigateToCam,
+    });
+
+    const commands = register.mock.calls[0]![0];
+    expect(commands["cams.toggleMaximize"]?.(fakeKeyboardEvent())).toBe(false);
+    expect(useCamsStore.getState().cams[camsId]!.maximizedCamId).toBeNull();
+
+    useCamsStore
+      .getState()
+      .addCam(camsId, { threadRef: THREAD_B, nextTo: camId, side: "right" }, 1001);
+
     commands["cams.toggleMaximize"]?.(fakeKeyboardEvent());
     expect(useCamsStore.getState().cams[camsId]!.maximizedCamId).toBe(camId);
 
@@ -202,17 +254,17 @@ describe("camsCommands", () => {
       1_200,
     );
     const openCam = vi.fn();
-    const exitCams = vi.fn();
+    const navigateToCam = vi.fn();
     let focusedCamId = camA;
 
     registerCamsCommands({
       getOpen: () => ({ camsId, focusedCamId }),
-      getActiveThread: () => ({ threadRef: THREAD_A, title: "Cycle" }),
+      getActiveThread: () => THREAD_A,
       openCam: (id, target) => {
         openCam(id, target);
         if (target) focusedCamId = target;
       },
-      exitCams,
+      navigateToCam,
     });
 
     const commands = register.mock.calls[0]![0];

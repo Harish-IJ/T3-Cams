@@ -419,5 +419,85 @@ describe("camsStore", () => {
     await useCamsStore.persist.rehydrate();
     expect(useCamsStore.getState().cams).toEqual({});
     expect(useCamsStore.getState().order).toEqual([]);
+
+    // Corrupted v3 persistence is sanitized via merge on rehydration too.
+    await storage!.setItem(name!, {
+      state: {
+        cams: {
+          [camsId]: {
+            ...valid,
+            maximizedCamId: camId,
+            singleSince: null,
+          },
+          dup: {
+            id: "dup",
+            name: "Duplicate",
+            root: {
+              kind: "split",
+              id: "s1",
+              direction: "row",
+              sizes: [50, 50],
+              children: [
+                { kind: "cam", id: "same-id", threadRef: refA, color: "sky" },
+                { kind: "cam", id: "same-id", threadRef: refB, color: "emerald" },
+              ],
+            },
+            lastFocusedCamId: "same-id",
+            maximizedCamId: null,
+            createdAt: 100,
+            singleSince: null,
+            expanded: true,
+          },
+        },
+        order: [camsId, "dup"],
+      } as never,
+      version: 3,
+    });
+    await useCamsStore.persist.rehydrate();
+    expect(useCamsStore.getState().order).toEqual([camsId]);
+    expect(useCamsStore.getState().cams[camsId]?.maximizedCamId).toBeNull();
+    expect(useCamsStore.getState().cams[camsId]?.singleSince).toBe(valid.createdAt);
+  });
+
+  it("hardens maximize, closeCam, renameCams, restoreCams, and active dissolveStale invariants", () => {
+    const store = useCamsStore.getState();
+    const { camsId, camId: camA } = store.createCams(refA, "Pair", 1_000);
+
+    // Lone cam cannot be maximized.
+    store.toggleCamMaximized(camsId, camA);
+    expect(useCamsStore.getState().cams[camsId]?.maximizedCamId).toBeNull();
+
+    // Empty cam cannot be maximized; closing sibling clears maximizedCamId.
+    const { camId: emptyId } = store.addCam(
+      camsId,
+      { threadRef: null, nextTo: camA, side: "right" },
+      1_500,
+    );
+    store.toggleCamMaximized(camsId, emptyId);
+    expect(useCamsStore.getState().cams[camsId]?.maximizedCamId).toBeNull();
+
+    store.toggleCamMaximized(camsId, camA);
+    expect(useCamsStore.getState().cams[camsId]?.maximizedCamId).toBe(camA);
+    store.closeCam(camsId, emptyId, 2_000);
+    expect(useCamsStore.getState().cams[camsId]?.maximizedCamId).toBeNull();
+
+    // renameCams trims and rejects blank names.
+    store.renameCams(camsId, "   ");
+    expect(useCamsStore.getState().cams[camsId]?.name).toBe("Pair");
+    store.renameCams(camsId, "  Renamed  ");
+    expect(useCamsStore.getState().cams[camsId]?.name).toBe("Renamed");
+
+    // dissolveStale does not dissolve the active open Cams.
+    const removed = store.dissolveStale(2_000 + CAMS_SINGLE_DISSOLVE_MS + 1, camsId);
+    expect(removed).toEqual([]);
+    expect(useCamsStore.getState().cams[camsId]).toBeDefined();
+
+    // deleteCams + restoreCams preserves original order index.
+    const snapshot = useCamsStore.getState().cams[camsId]!;
+    const other = store.createCams(refB, "Second", 3_000);
+    store.deleteCams(camsId);
+    expect(useCamsStore.getState().order).toEqual([other.camsId]);
+    store.restoreCams(snapshot, 0);
+    expect(useCamsStore.getState().order).toEqual([camsId, other.camsId]);
   });
 });

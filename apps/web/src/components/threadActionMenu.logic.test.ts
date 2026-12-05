@@ -108,4 +108,9 @@ describe("buildThreadActionMenuItems", () => {
       { id: "cams-new", label: "New Cams", separatorBefore: true },
     ]);
   });
+
+  it("omits Add to Cams when cams is undefined (e.g. mobile viewports)", () => {
+    const items = buildThreadActionMenuItems({ ...baseState, cams: undefined });
+    expect(items.find((item) => item.id === "cams-menu")).toBeUndefined();
+  });
 });

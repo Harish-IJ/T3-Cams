@@ -1,41 +1,59 @@
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import type { ScopedThreadRef } from "@t3tools/contracts";
+import { backgroundWorkHoldsCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import { useNavigate } from "@tanstack/react-router";
 import { useGT, useMessages } from "gt-react";
 import { CheckIcon, Maximize2Icon, Minimize2Icon, XIcon } from "lucide-react";
-import { useState, type DragEvent } from "react";
+import { useState, type DragEvent, type MouseEvent } from "react";
 
-import { resolveThreadStatusPill } from "../components/Sidebar.logic";
+import {
+  hasUnseenCompletion,
+  resolveSidebarRowStatus,
+  resolveThreadStatusPill,
+} from "../components/Sidebar.logic";
 import { Button } from "../components/ui/button";
 import { Popover, PopoverPopup, PopoverTrigger } from "../components/ui/popover";
 import { SharedTooltipTrigger } from "../components/ui/shared-tooltip";
+import { useMediaQuery } from "../hooks/useMediaQuery";
 import { cn } from "../lib/utils";
 import { useProject, useQuietThreadShell } from "../state/entities";
 import { CAM_COLORS, CAM_COLOR_STYLES, type CamColor } from "./camColors";
-import { useCamDragStore } from "./camDragState";
+import { closeCamWithNavigation } from "./camsActions";
+import { useCamDrag } from "./CamsGrid";
 import { CamStatusIndicator, resolveCamThreadActivity } from "./CamStatusIndicator";
 import { camThreadLink, useOpenCam } from "./camsRoute";
 import { useCamsStore } from "./camsStore";
-import { listCams, type CamLeaf } from "./camsTree";
+import type { CamLeaf } from "./camsTree";
 
 export interface CamHeaderProps {
   readonly camsId: string;
   readonly cam: CamLeaf;
   readonly focused: boolean;
-  readonly hostRef?: ScopedThreadRef;
+  readonly hostRef: ScopedThreadRef;
+  readonly allowMaximize?: boolean;
+  readonly onActivate?: () => void;
 }
 
-export function CamHeader({ camsId, cam, focused, hostRef }: CamHeaderProps) {
+export function CamHeader({
+  camsId,
+  cam,
+  focused,
+  hostRef,
+  allowMaximize = true,
+  onActivate,
+}: CamHeaderProps) {
   const gt = useGT();
   const m = useMessages();
   const navigate = useNavigate();
   const openCam = useOpenCam();
+  const isCoarsePointer = useMediaQuery({ pointer: "coarse" });
+  const { startCamDrag, endCamDrag } = useCamDrag();
   const [colorPickerOpen, setColorPickerOpen] = useState(false);
+
   const maximized = useCamsStore((state) => state.cams[camsId]?.maximizedCamId === cam.id);
-  const canDrag = useCamsStore((state) => {
-    const entry = state.cams[camsId];
-    return entry ? entry.maximizedCamId === null && listCams(entry.root).length > 1 : false;
-  });
+  const hasMultipleCams = useCamsStore((state) => state.cams[camsId]?.root.kind === "split");
+  const canDrag = !isCoarsePointer && !maximized && hasMultipleCams;
+  const canMaximize = allowMaximize && (maximized || (hasMultipleCams && cam.threadRef !== null));
 
   const thread = useQuietThreadShell(cam.threadRef);
   const project = useProject(
@@ -44,8 +62,16 @@ export function CamHeader({ camsId, cam, focused, hostRef }: CamHeaderProps) {
 
   const colorStyle = CAM_COLOR_STYLES[cam.color];
   const title = cam.threadRef === null ? gt`Empty cam` : (thread?.title ?? cam.threadRef.threadId);
-  const statusPill = thread ? resolveThreadStatusPill({ thread }) : null;
-  const { needsAttention: needsYou } = resolveCamThreadActivity(thread);
+  const { needsAttention: needsYou, isWorking } = resolveCamThreadActivity(thread);
+  const rawStatusPill = thread ? resolveThreadStatusPill({ thread }) : null;
+  const isCompletedPill =
+    thread !== null &&
+    hasUnseenCompletion(thread) &&
+    resolveSidebarRowStatus(thread) === "ready" &&
+    !backgroundWorkHoldsCompletion(thread.pendingBackgroundTasks ?? []) &&
+    !(thread.interactionMode === "plan" && thread.hasActionableProposedPlan);
+  const statusPill =
+    rawStatusPill !== null && !isWorking && !isCompletedPill ? rawStatusPill : null;
 
   const handleSelectColor = (color: CamColor) => {
     useCamsStore.getState().setCamColor(camsId, cam.id, color);
@@ -61,34 +87,23 @@ export function CamHeader({ camsId, cam, focused, hostRef }: CamHeaderProps) {
   };
 
   const handleClose = () => {
-    const store = useCamsStore.getState();
-    const entry = store.cams[camsId];
-    if (!entry) return;
-    const nextThreaded =
-      listCams(entry.root).find(
-        (candidate) => candidate.id !== cam.id && candidate.threadRef !== null,
-      ) ?? null;
+    closeCamWithNavigation({
+      camsId,
+      camId: cam.id,
+      focused,
+      fallbackRef: cam.threadRef ?? hostRef,
+      navigateToCam: (targetRef, targetCamsId) =>
+        Promise.resolve(
+          navigate({ ...camThreadLink(targetRef, targetCamsId), replace: true }),
+        ).then(() => undefined),
+    });
+  };
 
-    if (nextThreaded === null) {
-      const fallbackRef = cam.threadRef ?? hostRef ?? null;
-      store.closeCam(camsId, cam.id, Date.now());
-      if (fallbackRef) {
-        void navigate({ ...camThreadLink(fallbackRef, null), replace: true });
-      }
+  const handleHeaderClick = (event: MouseEvent<HTMLDivElement>) => {
+    if (event.target instanceof Element && event.target.closest("button") !== null) {
       return;
     }
-
-    if (!focused) {
-      store.closeCam(camsId, cam.id, Date.now());
-      return;
-    }
-
-    const nextRef = nextThreaded.threadRef!;
-    void Promise.resolve(navigate({ ...camThreadLink(nextRef, camsId), replace: true })).then(
-      () => {
-        useCamsStore.getState().closeCam(camsId, cam.id, Date.now());
-      },
-    );
+    onActivate?.();
   };
 
   const handleDragStart = (event: DragEvent<HTMLDivElement>) => {
@@ -102,11 +117,11 @@ export function CamHeader({ camsId, cam, focused, hostRef }: CamHeaderProps) {
     }
     event.dataTransfer.effectAllowed = "move";
     event.dataTransfer.setData("application/x-t3-cam-id", cam.id);
-    useCamDragStore.getState().startCamDrag(camsId, cam.id);
+    startCamDrag(camsId, cam.id);
   };
 
   const handleDragEnd = () => {
-    useCamDragStore.getState().endCamDrag();
+    endCamDrag();
   };
 
   const maximizeLabel = maximized ? gt`Restore cam` : gt`Maximize cam`;
@@ -118,6 +133,7 @@ export function CamHeader({ camsId, cam, focused, hostRef }: CamHeaderProps) {
       data-cam-focused={focused ? "true" : "false"}
       data-cam-color={cam.color}
       draggable={canDrag && !colorPickerOpen}
+      onClick={handleHeaderClick}
       onDragStart={handleDragStart}
       onDragEnd={handleDragEnd}
       className={cn(
@@ -133,9 +149,7 @@ export function CamHeader({ camsId, cam, focused, hostRef }: CamHeaderProps) {
               type="button"
               aria-label={gt`Change cam color`}
               data-cam-color-trigger={cam.id}
-              className={cn(
-                "inline-flex size-5 shrink-0 cursor-pointer items-center justify-center rounded-sm outline-none transition-colors hover:bg-accent/60 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
-              )}
+              className="inline-flex size-5 shrink-0 cursor-pointer items-center justify-center rounded-sm outline-none transition-colors hover:bg-accent/60 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
             />
           }
         >
@@ -161,7 +175,7 @@ export function CamHeader({ camsId, cam, focused, hostRef }: CamHeaderProps) {
                   )}
                 >
                   {selected ? (
-                    <CheckIcon className="size-3.5 text-white drop-shadow-xs" strokeWidth={2.5} />
+                    <CheckIcon className={cn("size-3.5", style.sendTextClass)} strokeWidth={2.5} />
                   ) : null}
                 </button>
               );
@@ -196,21 +210,23 @@ export function CamHeader({ camsId, cam, focused, hostRef }: CamHeaderProps) {
       </div>
 
       <div className="flex shrink-0 items-center gap-0.5">
-        <SharedTooltipTrigger
-          render={
-            <Button
-              variant={maximized ? "secondary" : "ghost-muted"}
-              size="icon-micro"
-              aria-label={maximizeLabel}
-              aria-pressed={maximized}
-              onClick={handleToggleMaximized}
-            >
-              {maximized ? <Minimize2Icon /> : <Maximize2Icon />}
-            </Button>
-          }
-          label={maximizeLabel}
-          side="bottom"
-        />
+        {canMaximize ? (
+          <SharedTooltipTrigger
+            render={
+              <Button
+                variant={maximized ? "secondary" : "ghost-muted"}
+                size="icon-micro"
+                aria-label={maximizeLabel}
+                aria-pressed={maximized}
+                onClick={handleToggleMaximized}
+              >
+                {maximized ? <Minimize2Icon /> : <Maximize2Icon />}
+              </Button>
+            }
+            label={maximizeLabel}
+            side="bottom"
+          />
+        ) : null}
         <SharedTooltipTrigger
           render={
             <Button

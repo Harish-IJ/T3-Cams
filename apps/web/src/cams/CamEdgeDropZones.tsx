@@ -1,15 +1,15 @@
-import { EnvironmentId, type ScopedThreadRef } from "@t3tools/contracts";
+import type { ScopedThreadRef } from "@t3tools/contracts";
 import { useGT } from "gt-react";
 import { useRef } from "react";
 
 import {
   threadContextDropTargetProps,
-  useThreadContextDragGhost,
+  useIsThreadContextDragging,
   useThreadContextDrop,
 } from "../components/chat/threadContextDrag";
 import type { ThreadContextDropRef } from "../components/chat/threadContextDrop.logic";
 import { cn } from "../lib/utils";
-import { warnIfPastSoftLimit } from "./camsSoftLimit";
+import { assignThreadToCam, warnIfPastSoftLimit } from "./camsActions";
 import { useOpenCam } from "./camsRoute";
 import { useCamsStore } from "./camsStore";
 import { listCams, type CamLeaf, type SplitSide } from "./camsTree";
@@ -17,10 +17,8 @@ import { listCams, type CamLeaf, type SplitSide } from "./camsTree";
 export interface CamEdgeDropZonesProps {
   readonly camsId: string;
   readonly cam: CamLeaf;
-  readonly hostRef?: ScopedThreadRef;
+  readonly hostRef: ScopedThreadRef;
 }
-
-const FALLBACK_ENV_ID = EnvironmentId.make("cams");
 
 function toScopedThreadRef(dropRef: ThreadContextDropRef): ScopedThreadRef {
   return {
@@ -30,8 +28,8 @@ function toScopedThreadRef(dropRef: ThreadContextDropRef): ScopedThreadRef {
 }
 
 export function CamEdgeDropZones(props: CamEdgeDropZonesProps) {
-  const ghost = useThreadContextDragGhost();
-  if (ghost === null) {
+  const isDragging = useIsThreadContextDragging();
+  if (!isDragging) {
     return null;
   }
   return <CamEdgeDropZonesOverlay {...props} />;
@@ -44,25 +42,36 @@ function CamEdgeDropZonesOverlay({ camsId, cam, hostRef }: CamEdgeDropZonesProps
   const bottomRef = useRef<HTMLDivElement | null>(null);
   const centerRef = useRef<HTMLDivElement | null>(null);
 
-  const environmentId = cam.threadRef?.environmentId ?? hostRef?.environmentId ?? FALLBACK_ENV_ID;
+  const environmentId = cam.threadRef?.environmentId ?? hostRef.environmentId;
 
   const handleSplitDrop = (
     side: SplitSide,
     refs: ReadonlyArray<ThreadContextDropRef>,
     isActive: () => boolean,
   ) => {
-    if (!isActive()) return;
-    const dropped = refs[0];
-    if (!dropped) return;
-    const { camId, existed } = useCamsStore
-      .getState()
-      .addCam(camsId, { threadRef: toScopedThreadRef(dropped), nextTo: cam.id, side }, Date.now());
-    if (!camId) return;
+    if (!isActive() || refs.length === 0) return;
+    let anchorCamId = cam.id;
+    let lastOpenedCamId = "";
+    let addedAny = false;
+    const store = useCamsStore.getState();
+    const now = Date.now();
+    for (const dropped of refs) {
+      const { camId, existed } = store.addCam(
+        camsId,
+        { threadRef: toScopedThreadRef(dropped), nextTo: anchorCamId, side },
+        now,
+      );
+      if (!camId) continue;
+      anchorCamId = camId;
+      lastOpenedCamId = camId;
+      if (!existed) addedAny = true;
+    }
+    if (!lastOpenedCamId) return;
     const updated = useCamsStore.getState().cams[camsId];
-    if (!existed && updated) {
+    if (addedAny && updated) {
       warnIfPastSoftLimit(listCams(updated.root).length);
     }
-    openCam(camsId, camId);
+    void openCam(camsId, lastOpenedCamId);
   };
 
   useThreadContextDrop(rightRef, environmentId, `${camsId}:${cam.id}:right`, (refs, isActive) =>
@@ -77,10 +86,12 @@ function CamEdgeDropZonesOverlay({ camsId, cam, hostRef }: CamEdgeDropZonesProps
     if (!isActive() || cam.threadRef !== null) return;
     const dropped = refs[0];
     if (!dropped) return;
-    useCamsStore.getState().setCamThread(camsId, cam.id, toScopedThreadRef(dropped));
-    const updated = useCamsStore.getState().cams[camsId];
-    const targetCamId = updated?.lastFocusedCamId ?? cam.id;
-    openCam(camsId, targetCamId);
+    assignThreadToCam({
+      camsId,
+      camId: cam.id,
+      threadRef: toScopedThreadRef(dropped),
+      openCam,
+    });
   });
 
   const zoneClassName =
