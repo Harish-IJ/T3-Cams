@@ -47,7 +47,7 @@ export interface CamsStoreState {
   order: ReadonlyArray<string>;
   createCams(
     threadRef: ScopedThreadRef,
-    name: string,
+    name: string | null | undefined,
     now: number,
   ): { camsId: string; camId: string };
   addCam(
@@ -279,6 +279,16 @@ function closeCamInEntry(current: Cams, camId: string, now: number): Cams | null
   };
 }
 
+function nextDefaultCamsName(existing: Record<string, Cams>): string {
+  const used = new Set(Object.values(existing).map((entry) => entry.name.trim()));
+  let index = 1;
+  while (used.has(`Cams ${index}`)) {
+    index += 1;
+  }
+  // oxlint-disable-next-line t3code/no-untranslated-copy -- persisted default Cams group name
+  return `Cams ${index}`;
+}
+
 function removeCamsEntry(
   state: Pick<CamsStoreState, "cams" | "order">,
   camsId: string,
@@ -302,9 +312,10 @@ export const useCamsStore = create<CamsStoreState>()(
       createCams: (threadRef, name, now) => {
         const camsId = randomUUID();
         const leaf = newCamLeaf(threadRef, pickRandomCamColor());
+        const resolvedName = name?.trim() || nextDefaultCamsName(get().cams);
         const next: Cams = {
           id: camsId,
-          name,
+          name: resolvedName,
           root: leaf,
           lastFocusedCamId: leaf.id,
           maximizedCamId: null,

@@ -189,7 +189,7 @@ export function useThreadActionMenu(input: {
         return;
       }
       if (action === "cams-new") {
-        const { camsId } = useCamsStore.getState().createCams(threadRef, thread.title, Date.now());
+        const { camsId } = useCamsStore.getState().createCams(threadRef, undefined, Date.now());
         void router.navigate(camThreadLink(threadRef, camsId));
         return;
       }

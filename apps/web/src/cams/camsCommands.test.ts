@@ -34,7 +34,7 @@ describe("camsCommands", () => {
 
     const entry = useCamsStore.getState().cams[result.camsId];
     expect(entry).toBeDefined();
-    expect(entry?.name).toBe("Fix auth");
+    expect(entry?.name).toBe("Cams 1");
     expect(result.camCount).toBe(2);
     const cams = listCams(entry!.root);
     expect(cams).toHaveLength(2);

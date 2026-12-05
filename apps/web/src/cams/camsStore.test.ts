@@ -48,6 +48,21 @@ describe("camsStore", () => {
     }
   });
 
+  it("createCams assigns Cams 1, Cams 2, ... by default when name is omitted", () => {
+    const store = useCamsStore.getState();
+    const first = store.createCams(refA, undefined, 1_000);
+    const second = store.createCams(refB, undefined, 2_000);
+    const third = store.createCams(refC, "", 3_000);
+
+    expect(useCamsStore.getState().cams[first.camsId]?.name).toBe("Cams 1");
+    expect(useCamsStore.getState().cams[second.camsId]?.name).toBe("Cams 2");
+    expect(useCamsStore.getState().cams[third.camsId]?.name).toBe("Cams 3");
+
+    useCamsStore.getState().deleteCams(second.camsId);
+    const replacement = useCamsStore.getState().createCams(refB, undefined, 4_000);
+    expect(useCamsStore.getState().cams[replacement.camsId]?.name).toBe("Cams 2");
+  });
+
   it("addCam splits the tree, clears singleSince, and focuses the new threaded cam", () => {
     const store = useCamsStore.getState();
     const { camsId, camId: firstId } = store.createCams(refA, "Pair", 1_000);

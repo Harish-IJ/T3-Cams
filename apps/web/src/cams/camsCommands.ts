@@ -38,7 +38,7 @@ export function splitFromThread(input: {
     };
   }
 
-  const { camsId, camId } = store.createCams(input.threadRef, input.title, input.now);
+  const { camsId, camId } = store.createCams(input.threadRef, undefined, input.now);
   store.addCam(camsId, { threadRef: null, nextTo: camId, side: input.side }, input.now);
   const updated = useCamsStore.getState().cams[camsId];
   return {

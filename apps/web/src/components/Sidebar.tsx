@@ -2981,7 +2981,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         if (clicked.value === "cams-new") {
           const { camsId, camId } = useCamsStore
             .getState()
-            .createCams(threadRef, thread.title, Date.now());
+            .createCams(threadRef, undefined, Date.now());
           openCam(camsId, camId);
           return;
         }
