@@ -235,6 +235,9 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
      compositor updates discrete frames instead of every vsync. */
   --animate-status-pulse: status-pulse 2s infinite;
   --animate-status-ping: status-ping 2s infinite;
+  --animate-cam-wave: cam-wave 1.8s cubic-bezier(0.2, 0.7, 0.3, 1) infinite;
+  --animate-cam-bounce: cam-bounce 1.2s cubic-bezier(0.36, 0.07, 0.19, 0.97) infinite;
+  --animate-cam-bell-ring: cam-bell-ring 620ms cubic-bezier(0.22, 1, 0.36, 1) both;
   /* Stash pulses hold a highlight for 1.2s; the row then eases back over 200ms, the count snaps.
      The row alternates two identical keyframes so each stash restarts it without a remount. */
   --animate-stash-pulse-row: stash-pulse-row 1400ms;
@@ -392,6 +395,60 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
     100% {
       opacity: 0;
       scale: 2;
+    }
+  }
+  @keyframes cam-wave {
+    0% {
+      opacity: 0.75;
+      transform: scale(1);
+    }
+    68%,
+    100% {
+      opacity: 0;
+      transform: scale(2.45);
+    }
+  }
+  @keyframes cam-bounce {
+    0%,
+    64%,
+    100% {
+      transform: translateY(0) scale(1);
+    }
+    18% {
+      transform: translateY(-4.5px) scale(1.06, 0.95);
+    }
+    34% {
+      transform: translateY(0.5px) scale(1.06, 0.92);
+    }
+    48% {
+      transform: translateY(-2.5px) scale(1.03, 0.98);
+    }
+  }
+  @keyframes cam-bell-ring {
+    /* Timed to notification-completion.mp3 (two-note chime at ~25ms and ~75ms, ~400ms ring-out). */
+    0% {
+      transform: scale(0.55) rotate(0deg);
+    }
+    8% {
+      transform: scale(1.16) rotate(-18deg);
+    }
+    20% {
+      transform: scale(1.14) rotate(22deg);
+    }
+    34% {
+      transform: scale(1.06) rotate(-15deg);
+    }
+    50% {
+      transform: scale(1.02) rotate(10deg);
+    }
+    68% {
+      transform: scale(1) rotate(-5deg);
+    }
+    84% {
+      transform: scale(1) rotate(2.5deg);
+    }
+    100% {
+      transform: scale(1) rotate(0deg);
     }
   }
 }

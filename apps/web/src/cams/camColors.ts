@@ -35,6 +35,7 @@ export function pickRandomCamColor(
 export interface CamColorStyle {
   readonly label: string | Msg;
   readonly dotClass: string;
+  readonly textClass: string;
   readonly activeRingClass: string;
   readonly activeBorderClass: string;
   readonly activeHeaderBgClass: string;
@@ -45,6 +46,7 @@ export const CAM_COLOR_STYLES: Record<CamColor, CamColorStyle> = {
   sky: {
     label: msg({ context: "colour name, cam colour" })`Sky`,
     dotClass: "bg-sky-500",
+    textClass: "text-sky-500",
     activeRingClass: "ring-sky-500/70",
     activeBorderClass: "border-sky-500/60",
     activeHeaderBgClass: "bg-sky-500/12",
@@ -53,6 +55,7 @@ export const CAM_COLOR_STYLES: Record<CamColor, CamColorStyle> = {
   emerald: {
     label: msg({ context: "colour name, cam colour" })`Emerald`,
     dotClass: "bg-emerald-500",
+    textClass: "text-emerald-500",
     activeRingClass: "ring-emerald-500/70",
     activeBorderClass: "border-emerald-500/60",
     activeHeaderBgClass: "bg-emerald-500/12",
@@ -61,6 +64,7 @@ export const CAM_COLOR_STYLES: Record<CamColor, CamColorStyle> = {
   violet: {
     label: msg({ context: "colour name, cam colour" })`Violet`,
     dotClass: "bg-violet-500",
+    textClass: "text-violet-500",
     activeRingClass: "ring-violet-500/70",
     activeBorderClass: "border-violet-500/60",
     activeHeaderBgClass: "bg-violet-500/12",
@@ -69,6 +73,7 @@ export const CAM_COLOR_STYLES: Record<CamColor, CamColorStyle> = {
   amber: {
     label: msg({ context: "colour name, cam colour" })`Amber`,
     dotClass: "bg-amber-500",
+    textClass: "text-amber-500",
     activeRingClass: "ring-amber-500/70",
     activeBorderClass: "border-amber-500/60",
     activeHeaderBgClass: "bg-amber-500/12",
@@ -77,6 +82,7 @@ export const CAM_COLOR_STYLES: Record<CamColor, CamColorStyle> = {
   lime: {
     label: msg({ context: "colour name, cam colour" })`Lime`,
     dotClass: "bg-lime-500",
+    textClass: "text-lime-500",
     activeRingClass: "ring-lime-500/70",
     activeBorderClass: "border-lime-500/60",
     activeHeaderBgClass: "bg-lime-500/12",
@@ -85,6 +91,7 @@ export const CAM_COLOR_STYLES: Record<CamColor, CamColorStyle> = {
   cyan: {
     label: msg({ context: "colour name, cam colour" })`Cyan`,
     dotClass: "bg-cyan-500",
+    textClass: "text-cyan-500",
     activeRingClass: "ring-cyan-500/70",
     activeBorderClass: "border-cyan-500/60",
     activeHeaderBgClass: "bg-cyan-500/12",
@@ -93,6 +100,7 @@ export const CAM_COLOR_STYLES: Record<CamColor, CamColorStyle> = {
   indigo: {
     label: msg({ context: "colour name, cam colour" })`Indigo`,
     dotClass: "bg-indigo-500",
+    textClass: "text-indigo-500",
     activeRingClass: "ring-indigo-500/70",
     activeBorderClass: "border-indigo-500/60",
     activeHeaderBgClass: "bg-indigo-500/12",
@@ -101,6 +109,7 @@ export const CAM_COLOR_STYLES: Record<CamColor, CamColorStyle> = {
   orange: {
     label: msg({ context: "colour name, cam colour" })`Orange`,
     dotClass: "bg-orange-500",
+    textClass: "text-orange-500",
     activeRingClass: "ring-orange-500/70",
     activeBorderClass: "border-orange-500/60",
     activeHeaderBgClass: "bg-orange-500/12",
@@ -109,6 +118,7 @@ export const CAM_COLOR_STYLES: Record<CamColor, CamColorStyle> = {
   pink: {
     label: msg({ context: "colour name, cam colour" })`Pink`,
     dotClass: "bg-pink-500",
+    textClass: "text-pink-500",
     activeRingClass: "ring-pink-500/70",
     activeBorderClass: "border-pink-500/60",
     activeHeaderBgClass: "bg-pink-500/12",
@@ -117,6 +127,7 @@ export const CAM_COLOR_STYLES: Record<CamColor, CamColorStyle> = {
   teal: {
     label: msg({ context: "colour name, cam colour" })`Teal`,
     dotClass: "bg-teal-500",
+    textClass: "text-teal-500",
     activeRingClass: "ring-teal-500/70",
     activeBorderClass: "border-teal-500/60",
     activeHeaderBgClass: "bg-teal-500/12",

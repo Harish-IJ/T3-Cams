@@ -13,6 +13,7 @@ import { cn } from "../lib/utils";
 import { useProject, useQuietThreadShell } from "../state/entities";
 import { CAM_COLORS, CAM_COLOR_STYLES, type CamColor } from "./camColors";
 import { useCamDragStore } from "./camDragState";
+import { CamStatusIndicator, resolveCamThreadActivity } from "./CamStatusIndicator";
 import { camThreadLink, useOpenCam } from "./camsRoute";
 import { useCamsStore } from "./camsStore";
 import { listCams, type CamLeaf } from "./camsTree";
@@ -44,7 +45,7 @@ export function CamHeader({ camsId, cam, focused, hostRef }: CamHeaderProps) {
   const colorStyle = CAM_COLOR_STYLES[cam.color];
   const title = cam.threadRef === null ? gt`Empty cam` : (thread?.title ?? cam.threadRef.threadId);
   const statusPill = thread ? resolveThreadStatusPill({ thread }) : null;
-  const needsYou = thread !== null && (thread.hasPendingApprovals || thread.hasPendingUserInput);
+  const { needsAttention: needsYou } = resolveCamThreadActivity(thread);
 
   const handleSelectColor = (color: CamColor) => {
     useCamsStore.getState().setCamColor(camsId, cam.id, color);
@@ -138,15 +139,7 @@ export function CamHeader({ camsId, cam, focused, hostRef }: CamHeaderProps) {
             />
           }
         >
-          <span
-            aria-hidden
-            className={cn(
-              "size-2.5 rounded-full transition-shadow",
-              colorStyle.dotClass,
-              focused &&
-                cn("ring-2 ring-offset-1 ring-offset-background", colorStyle.activeRingClass),
-            )}
-          />
+          <CamStatusIndicator color={cam.color} focused={focused} thread={thread} />
         </PopoverTrigger>
         <PopoverPopup padding="compact" align="start" side="bottom">
           <div role="group" aria-label={gt`Cam color`} className="grid grid-cols-5 gap-1.5">
