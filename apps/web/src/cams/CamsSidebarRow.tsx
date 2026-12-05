@@ -21,6 +21,7 @@ import {
 } from "react";
 
 import {
+  hasUnseenCompletion,
   resolveSidebarRowStatus,
   resolveThreadStatusPill,
   type SidebarThreadStatus,
@@ -35,7 +36,7 @@ import { readLocalApi } from "../localApi";
 import { readThreadShell, useProject, useThreadVisibleTurnItems } from "../state/entities";
 import { useEnvironmentScopeDenied } from "../state/session";
 import type { ChatMessage } from "../types";
-import { CAM_COLOR_STYLES } from "./camColors";
+import { CamStatusIndicator, resolveCamThreadActivity } from "./CamStatusIndicator";
 import { lastPrintedLine } from "./camLastLine";
 import { useOpenCam } from "./camsRoute";
 import { type Cams, type CamsStatus, combineCamsStatus, useCamsStore } from "./camsStore";
@@ -188,8 +189,15 @@ const CamsSidebarChildRow = memo(function CamsSidebarChildRow({
   const hasRowActions = showSnoozeButton || showSettleButton;
 
   const title = thread?.title ?? cam.threadRef.threadId;
-  const statusPill = thread ? resolveThreadStatusPill({ thread }) : null;
-  const colorStyle = CAM_COLOR_STYLES[cam.color];
+  const { isWorking } = resolveCamThreadActivity(thread);
+  const rawStatusPill = thread ? resolveThreadStatusPill({ thread }) : null;
+  const isCompletedPill =
+    thread !== null &&
+    hasUnseenCompletion(thread) &&
+    resolveSidebarRowStatus(thread) === "ready" &&
+    !(thread.interactionMode === "plan" && thread.hasActionableProposedPlan);
+  const statusPill =
+    rawStatusPill !== null && !isWorking && !isCompletedPill ? rawStatusPill : null;
 
   const handleKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
     if (event.target !== event.currentTarget) return;
@@ -227,7 +235,12 @@ const CamsSidebarChildRow = memo(function CamsSidebarChildRow({
         )}
       >
         <div className="relative flex min-h-4 items-center gap-1.5">
-          <span aria-hidden className={cn("size-2 shrink-0 rounded-full", colorStyle.dotClass)} />
+          <CamStatusIndicator
+            color={cam.color}
+            focused={focused}
+            thread={thread}
+            variant="sidebar"
+          />
           <span
             className={cn(
               "min-w-0 flex-1 truncate text-xs font-medium",
@@ -299,7 +312,7 @@ const CamsSidebarChildRow = memo(function CamsSidebarChildRow({
             </span>
           ) : null}
         </div>
-        <div className="truncate pl-3.5 text-2xs text-muted-foreground">
+        <div className="truncate pl-5 text-2xs text-muted-foreground">
           {lastLine ?? gt`No messages yet`}
         </div>
       </div>

@@ -49,9 +49,15 @@ export interface CamStatusIndicatorProps {
   readonly color: CamColor;
   readonly focused: boolean;
   readonly thread: EnvironmentThreadShell | null;
+  readonly variant?: "header" | "sidebar";
 }
 
-export function CamStatusIndicator({ color, focused, thread }: CamStatusIndicatorProps) {
+export function CamStatusIndicator({
+  color,
+  focused,
+  thread,
+  variant = "header",
+}: CamStatusIndicatorProps) {
   const colorStyle = CAM_COLOR_STYLES[color];
   const threadKey = thread ? `${thread.environmentId}:${thread.id}` : null;
   const { needsAttention, isWorking, completedAt } = resolveCamThreadActivity(thread);
@@ -144,12 +150,15 @@ export function CamStatusIndicator({ color, focused, thread }: CamStatusIndicato
         ? "done"
         : "idle";
 
+  const isSidebar = variant === "sidebar";
+
   return (
     <span
       aria-hidden
       data-cam-indicator-state={indicatorState}
       className={cn(
-        "relative inline-flex size-4 items-center justify-center",
+        "relative inline-flex shrink-0 items-center justify-center",
+        isSidebar ? "size-3.5" : "size-4",
         colorStyle.textClass,
       )}
     >
@@ -157,12 +166,18 @@ export function CamStatusIndicator({ color, focused, thread }: CamStatusIndicato
         <>
           <span
             data-cam-indicator-wave="1"
-            className="pointer-events-none absolute size-2.5 rounded-full border border-current motion-safe:animate-cam-wave motion-reduce:hidden"
+            className={cn(
+              "pointer-events-none absolute rounded-full border border-current motion-safe:animate-cam-wave motion-reduce:hidden",
+              isSidebar ? "size-2" : "size-2.5",
+            )}
           />
           <span
             data-cam-indicator-wave="2"
             style={{ animationDelay: "550ms" }}
-            className="pointer-events-none absolute size-2.5 rounded-full border border-current motion-safe:animate-cam-wave motion-reduce:hidden"
+            className={cn(
+              "pointer-events-none absolute rounded-full border border-current motion-safe:animate-cam-wave motion-reduce:hidden",
+              isSidebar ? "size-2" : "size-2.5",
+            )}
           />
         </>
       ) : null}
@@ -170,9 +185,11 @@ export function CamStatusIndicator({ color, focused, thread }: CamStatusIndicato
       <span
         data-cam-indicator-dot=""
         className={cn(
-          "size-2.5 rounded-full transition-[transform,opacity,box-shadow] duration-200 ease-out",
+          "rounded-full transition-[transform,opacity,box-shadow] duration-200 ease-out",
+          isSidebar ? "size-2" : "size-2.5",
           colorStyle.dotClass,
-          focused &&
+          !isSidebar &&
+            focused &&
             indicatorState !== "done" &&
             cn("ring-2 ring-offset-1 ring-offset-background", colorStyle.activeRingClass),
           indicatorState === "attention" && "motion-safe:animate-cam-bounce",
@@ -188,7 +205,8 @@ export function CamStatusIndicator({ color, focused, thread }: CamStatusIndicato
           fill="currentColor"
           strokeWidth={1.75}
           className={cn(
-            "absolute size-3.5 origin-[50%_15%]",
+            "absolute origin-[50%_15%]",
+            isSidebar ? "size-3" : "size-3.5",
             shouldRing && "motion-safe:animate-cam-bell-ring",
           )}
         />
