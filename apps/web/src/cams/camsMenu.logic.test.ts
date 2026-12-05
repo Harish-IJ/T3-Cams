@@ -1,0 +1,213 @@
+import { scopedThreadKey } from "@t3tools/client-runtime/environment";
+import { EnvironmentId, type ScopedThreadRef, ThreadId } from "@t3tools/contracts";
+import { beforeEach, describe, expect, it } from "vite-plus/test";
+
+import {
+  camsCombinedStatus,
+  camsCoveredThreadKeys,
+  camsSidebarRows,
+  threadClickCamsId,
+  workingShelfCams,
+} from "./camsMenu.logic";
+import type { SidebarThreadStatus } from "../components/Sidebar.logic";
+import { useCamsStore } from "./camsStore";
+
+const ENV_ID = EnvironmentId.make("env-1");
+
+function ref(id: string): ScopedThreadRef {
+  return { environmentId: ENV_ID, threadId: ThreadId.make(id) };
+}
+
+describe("camsMenu.logic", () => {
+  beforeEach(() => {
+    useCamsStore.setState({ cams: {}, order: [] });
+  });
+
+  it("camsSidebarRows puts a Cams in the section of its first thread only", () => {
+    const threadA = ref("thread-a");
+    const threadB = ref("thread-b");
+    const { camsId, camId } = useCamsStore.getState().createCams(threadA, "Alpha", 1_000);
+    useCamsStore
+      .getState()
+      .addCam(camsId, { threadRef: threadB, nextTo: camId, side: "right" }, 2_000);
+
+    const state = useCamsStore.getState();
+    const activeKeys = new Set([scopedThreadKey(threadA)]);
+    const settledKeys = new Set([scopedThreadKey(threadB)]);
+
+    expect(camsSidebarRows(state, activeKeys).map((c) => c.id)).toEqual([camsId]);
+    expect(camsSidebarRows(state, settledKeys)).toEqual([]);
+  });
+
+  it("a Cams moves section when its first thread leaves", () => {
+    const threadA = ref("thread-a");
+    const threadB = ref("thread-b");
+    const { camsId, camId } = useCamsStore.getState().createCams(threadA, "Alpha", 1_000);
+    useCamsStore
+      .getState()
+      .addCam(camsId, { threadRef: threadB, nextTo: camId, side: "right" }, 2_000);
+
+    const activeKeys = new Set([scopedThreadKey(threadA)]);
+    const settledKeys = new Set([scopedThreadKey(threadB)]);
+
+    expect(camsSidebarRows(useCamsStore.getState(), activeKeys).map((c) => c.id)).toEqual([camsId]);
+    expect(camsSidebarRows(useCamsStore.getState(), settledKeys)).toEqual([]);
+
+    useCamsStore.getState().closeCam(camsId, camId, 3_000);
+
+    expect(camsSidebarRows(useCamsStore.getState(), activeKeys)).toEqual([]);
+    expect(camsSidebarRows(useCamsStore.getState(), settledKeys).map((c) => c.id)).toEqual([
+      camsId,
+    ]);
+  });
+
+  it("camsCoveredThreadKeys collects all threaded cams across given Cams rows and skips empty cams", () => {
+    const threadA = ref("thread-a");
+    const threadB = ref("thread-b");
+    const threadC = ref("thread-c");
+    const store = useCamsStore.getState();
+    const first = store.createCams(threadA, "Alpha", 1_000);
+    store.addCam(first.camsId, { threadRef: threadB, nextTo: first.camId, side: "right" }, 2_000);
+    store.addCam(first.camsId, { threadRef: null, nextTo: first.camId, side: "down" }, 2_500);
+    const second = store.createCams(threadC, "Beta", 3_000);
+
+    const state = useCamsStore.getState();
+    const covered = camsCoveredThreadKeys([state.cams[first.camsId]!, state.cams[second.camsId]!]);
+
+    expect([...covered]).toEqual([
+      scopedThreadKey(threadA),
+      scopedThreadKey(threadB),
+      scopedThreadKey(threadC),
+    ]);
+  });
+
+  it("threadClickCamsId prefers the explicit Cams", () => {
+    const threadA = ref("thread-a");
+    const { camsId } = useCamsStore.getState().createCams(threadA, "Alpha", 1_000);
+    const openCams = useCamsStore.getState().cams[camsId]!;
+
+    expect(
+      threadClickCamsId({
+        openCams,
+        threadKey: scopedThreadKey(threadA),
+        explicitCamsId: "other-cams",
+      }),
+    ).toBe("other-cams");
+  });
+
+  it("threadClickCamsId keeps the open Cams when it holds the thread", () => {
+    const threadA = ref("thread-a");
+    const threadB = ref("thread-b");
+    const { camsId, camId } = useCamsStore.getState().createCams(threadA, "Alpha", 1_000);
+    useCamsStore
+      .getState()
+      .addCam(camsId, { threadRef: threadB, nextTo: camId, side: "right" }, 2_000);
+    const openCams = useCamsStore.getState().cams[camsId]!;
+
+    expect(
+      threadClickCamsId({
+        openCams,
+        threadKey: scopedThreadKey(threadB),
+      }),
+    ).toBe(camsId);
+  });
+
+  it("threadClickCamsId opens alone when the open Cams lacks the thread", () => {
+    const threadA = ref("thread-a");
+    const threadC = ref("thread-c");
+    const { camsId } = useCamsStore.getState().createCams(threadA, "Alpha", 1_000);
+    const openCams = useCamsStore.getState().cams[camsId]!;
+
+    expect(
+      threadClickCamsId({
+        openCams,
+        threadKey: scopedThreadKey(threadC),
+      }),
+    ).toBeNull();
+  });
+
+  it("workingShelfCams selects Cams whose combined status is working and excludes them from normal sections", () => {
+    const threadA = ref("thread-a");
+    const threadB = ref("thread-b");
+    const threadC = ref("thread-c");
+    const store = useCamsStore.getState();
+    const { camsId, camId } = store.createCams(threadA, "Alpha", 1_000);
+    store.addCam(camsId, { threadRef: threadB, nextTo: camId, side: "right" }, 2_000);
+    const settled = store.createCams(threadC, "Beta", 3_000);
+
+    const statusByKey = new Map<string, SidebarThreadStatus>([
+      [scopedThreadKey(threadA), "ready"],
+      [scopedThreadKey(threadB), "working"],
+      [scopedThreadKey(threadC), "ready"],
+    ]);
+    const resolveStatus = (threadRef: ScopedThreadRef) =>
+      statusByKey.get(scopedThreadKey(threadRef)) ?? null;
+
+    const state = useCamsStore.getState();
+    const activeKeys = new Set([scopedThreadKey(threadA), scopedThreadKey(threadC)]);
+    const workingKeys = new Set([scopedThreadKey(threadB)]);
+    const candidateKeys = new Set([...activeKeys, ...workingKeys]);
+
+    const working = workingShelfCams(state, candidateKeys, resolveStatus);
+    expect(working.map((c) => c.id)).toEqual([camsId]);
+    expect(camsCombinedStatus(state.cams[camsId]!, resolveStatus)).toBe("working");
+
+    const workingIds = new Set(working.map((c) => c.id));
+    expect(
+      camsSidebarRows(state, activeKeys, {
+        excludeIds: workingIds,
+        skipAnchorThreadKeys: workingKeys,
+      }).map((c) => c.id),
+    ).toEqual([settled.camsId]);
+
+    const covered = camsCoveredThreadKeys(working);
+    expect(covered.has(scopedThreadKey(threadA))).toBe(true);
+    expect(covered.has(scopedThreadKey(threadB))).toBe(true);
+  });
+
+  it("a working Cams returns to its normal section when its status becomes needs-you or settled", () => {
+    const threadA = ref("thread-a");
+    const threadB = ref("thread-b");
+    const store = useCamsStore.getState();
+    const { camsId, camId } = store.createCams(threadA, "Alpha", 1_000);
+    store.addCam(camsId, { threadRef: threadB, nextTo: camId, side: "right" }, 2_000);
+    const state = useCamsStore.getState();
+
+    // Thread A is working (in workingThreads), Thread B needs approval (in activeThreads).
+    const needsYouStatus = new Map<string, SidebarThreadStatus>([
+      [scopedThreadKey(threadA), "working"],
+      [scopedThreadKey(threadB), "approval"],
+    ]);
+    const activeKeys = new Set([scopedThreadKey(threadB)]);
+    const workingKeys = new Set([scopedThreadKey(threadA)]);
+    const candidateKeys = new Set([...activeKeys, ...workingKeys]);
+
+    const workingWhenNeedsYou = workingShelfCams(
+      state,
+      candidateKeys,
+      (threadRef) => needsYouStatus.get(scopedThreadKey(threadRef)) ?? null,
+    );
+    expect(workingWhenNeedsYou).toEqual([]);
+    expect(
+      camsSidebarRows(state, activeKeys, {
+        excludeIds: new Set(),
+        skipAnchorThreadKeys: workingKeys,
+      }).map((c) => c.id),
+    ).toEqual([camsId]);
+
+    // Both threads finish -> settled -> stays in active section.
+    const settledStatus = new Map<string, SidebarThreadStatus>([
+      [scopedThreadKey(threadA), "ready"],
+      [scopedThreadKey(threadB), "ready"],
+    ]);
+    const allActiveKeys = new Set([scopedThreadKey(threadA), scopedThreadKey(threadB)]);
+    expect(
+      workingShelfCams(
+        state,
+        allActiveKeys,
+        (threadRef) => settledStatus.get(scopedThreadKey(threadRef)) ?? null,
+      ),
+    ).toEqual([]);
+    expect(camsSidebarRows(state, allActiveKeys).map((c) => c.id)).toEqual([camsId]);
+  });
+});

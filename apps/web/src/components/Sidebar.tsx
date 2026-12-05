@@ -1,4 +1,15 @@
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
+import { warnIfPastSoftLimit } from "../cams/camsSoftLimit";
+import { CamsSidebarRow } from "../cams/CamsSidebarRow";
+import {
+  camsCoveredThreadKeys,
+  camsSidebarRows,
+  threadClickCamsId,
+  workingShelfCams,
+} from "../cams/camsMenu.logic";
+import { camThreadLink, useOpenCam, useOpenCamsId } from "../cams/camsRoute";
+import { useCamsStore } from "../cams/camsStore";
+import { listCams } from "../cams/camsTree";
 import { msg, T, useGT, useMessages, plural, part } from "gt-react";
 import { m } from "../i18n/messages";
 import { attachSidebarTree } from "../lib/sidebarTree";
@@ -212,6 +223,7 @@ import {
   searchSidebarThreads,
   shouldCreateNewThreadInCurrentProject,
   resolveScopedNewThreadProjectRef,
+  resolveSidebarRowStatus,
   shouldNavigateAfterThreadPark,
   sidebarListItemId,
   sidebarThreadKeyAtY,
@@ -966,6 +978,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   } = useSidebarLookups();
   const delegatedUnderParent = useDelegatedUnderParent();
   const router = useRouter();
+  const openCamsId = useOpenCamsId();
+  const openCam = useOpenCam();
+  const camsEntries = useCamsStore((state) => state.cams);
+  const camsOrder = useCamsStore((state) => state.order);
+  const openCams = openCamsId ? (camsEntries[openCamsId] ?? null) : null;
   const { isMobile, setOpenMobile } = useSidebarMobile();
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const confirmThreadDelete = useClientSettings((s) => s.confirmThreadDelete);
@@ -1531,17 +1548,19 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     return mapping;
   })();
 
-  const navigateToThread = (threadRef: ScopedThreadRef) => {
+  const navigateToThread = (threadRef: ScopedThreadRef, explicitCamsId?: string) => {
     if (useThreadSelectionStore.getState().selectedThreadKeys.size > 0) {
       clearSelection();
     }
     if (isMobile) {
       setOpenMobile(false);
     }
-    return router.navigate({
-      to: "/$environmentId/$threadId",
-      params: buildThreadRouteParams(threadRef),
+    const targetCamsId = threadClickCamsId({
+      openCams: openCamsId ? (useCamsStore.getState().cams[openCamsId] ?? null) : null,
+      threadKey: scopedThreadKey(threadRef),
+      explicitCamsId,
     });
+    return router.navigate(camThreadLink(threadRef, targetCamsId));
   };
 
   const handleThreadFileDrop = async (threadRef: ScopedThreadRef, files: File[]) => {
@@ -1651,7 +1670,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   };
 
   const readOpensPullRequestsInRightPanel = useStableCallback(() => routeThreadRef !== null);
-  const handleThreadClick = (event: ReactMouseEvent, threadRef: ScopedThreadRef) => {
+  const handleThreadClick = (
+    event: ReactMouseEvent,
+    threadRef: ScopedThreadRef,
+    explicitCamsId?: string,
+  ) => {
     if (isSidebarNestedLinkClick(event.target)) return;
     const isMac = isMacPlatform(navigator.platform);
     const isModClick = isMac ? event.metaKey : event.ctrlKey;
@@ -1671,10 +1694,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       return;
     }
     // macOS keeps counting quick clicks across rows, so only the open row's trailing click is a double-click.
-    if (isTrailingDoubleClick(event.detail) && routeThreadKey === threadKey) {
+    if (isTrailingDoubleClick(event.detail) && routeThreadKey === threadKey && !explicitCamsId) {
       return;
     }
-    navigateToThread(threadRef);
+    navigateToThread(threadRef, explicitCamsId);
   };
   const handleThreadClickStable = useStableCallback(handleThreadClick);
 
@@ -2050,6 +2073,80 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         event.activatorEvent instanceof PointerEvent ? event.activatorEvent.clientY : null,
     });
   };
+  const camsStoreSnapshot = { cams: camsEntries, order: camsOrder };
+  const threadKeysOf = (sectionThreads: ReadonlyArray<EnvironmentThreadShell>) =>
+    new Set(
+      sectionThreads.map((thread) =>
+        scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id)),
+      ),
+    );
+  const workingThreadKeys = workingShelfEnabled ? threadKeysOf(workingThreads) : undefined;
+  const allWorkingCams =
+    workingShelfEnabled && camsOrder.length > 0
+      ? workingShelfCams(
+          camsStoreSnapshot,
+          threadKeysOf([...pinnedThreads, ...activeThreads, ...workingThreads]),
+          (threadRef) => {
+            const shell = threadByKey.get(scopedThreadKey(threadRef)) ?? readThreadShell(threadRef);
+            return shell ? resolveSidebarRowStatus(shell) : null;
+          },
+        )
+      : [];
+  const workingCamsIds =
+    allWorkingCams.length > 0 ? new Set(allWorkingCams.map((entry) => entry.id)) : undefined;
+  const camsSectionOptions =
+    workingCamsIds !== undefined || workingThreadKeys !== undefined
+      ? {
+          ...(workingCamsIds !== undefined ? { excludeIds: workingCamsIds } : {}),
+          ...(workingThreadKeys !== undefined ? { skipAnchorThreadKeys: workingThreadKeys } : {}),
+        }
+      : undefined;
+  const pinnedCams =
+    camsOrder.length > 0 && pinnedThreads.length > 0
+      ? camsSidebarRows(camsStoreSnapshot, threadKeysOf(pinnedThreads), camsSectionOptions)
+      : [];
+  const activeCams =
+    projectFolders === null && camsOrder.length > 0 && activeThreads.length > 0
+      ? camsSidebarRows(camsStoreSnapshot, threadKeysOf(activeThreads), camsSectionOptions)
+      : [];
+  const folderCamsByKey = new Map<string, ReturnType<typeof camsSidebarRows>>();
+  if (projectFolders !== null && camsOrder.length > 0) {
+    for (const folder of projectFolders) {
+      if (!folder.collapsed && folder.threads.length > 0) {
+        const rows = camsSidebarRows(
+          camsStoreSnapshot,
+          threadKeysOf(folder.threads),
+          camsSectionOptions,
+        );
+        if (rows.length > 0) {
+          folderCamsByKey.set(folder.group.projectKey, rows);
+        }
+      }
+    }
+  }
+  const workingCams = workingShelfExpanded ? allWorkingCams : [];
+  const snoozedCams =
+    snoozedShelfExpanded && camsOrder.length > 0 && visibleSnoozedThreads.length > 0
+      ? camsSidebarRows(camsStoreSnapshot, threadKeysOf(visibleSnoozedThreads))
+      : [];
+  const settledCams =
+    settledShelfExpanded && camsOrder.length > 0 && renderedSettledThreads.length > 0
+      ? camsSidebarRows(camsStoreSnapshot, threadKeysOf(renderedSettledThreads))
+      : [];
+  const coveredThreadKeys = camsCoveredThreadKeys([
+    ...pinnedCams,
+    ...activeCams,
+    ...[...folderCamsByKey.values()].flat(),
+    ...allWorkingCams,
+    ...snoozedCams,
+    ...settledCams,
+  ]);
+  const standaloneWorkingThreadCount = workingThreads.filter(
+    (thread) =>
+      !coveredThreadKeys.has(scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id))),
+  ).length;
+  const workingShelfCount = standaloneWorkingThreadCount + allWorkingCams.length;
+  const hasWorkingShelf = workingShelfCount > 0;
   const hasProjectFolders = projectFolders !== null && projectFolders.length > 0;
   const sidebarListItemsFresh = ((): readonly SidebarListItem[] => {
     const rowsOf = (
@@ -2079,7 +2176,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     const activeRows = rowsOf(activeThreads, "active");
     items.push({ kind: "marker", marker: "active-placeholder" });
     items.push(...activeRows);
-    if (workingThreads.length > 0) {
+    if (hasWorkingShelf) {
       items.push({ kind: "marker", marker: "working-header" });
       items.push(...rowsOf(visibleWorkingThreads, "working"));
     }
@@ -2798,6 +2895,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 projectRef.projectId === thread.projectId,
             ),
           ) ?? null;
+        const camsState = useCamsStore.getState();
+        const camsList = camsState.order.flatMap((id) => {
+          const entry = camsState.cams[id];
+          return entry ? [{ id: entry.id, name: entry.name }] : [];
+        });
         const clicked = await settlePromise(() =>
           api.contextMenu.show(
             buildThreadActionMenuItems({
@@ -2843,6 +2945,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 titleRegeneration: configLoaded,
               },
               snoozePresets,
+              cams: camsList,
             }),
             position,
             source,
@@ -2854,6 +2957,31 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           !checkThreadOperations([thread], isThreadTriageAction(clicked.value))
         )
           return;
+        if (clicked.value === "cams-new") {
+          const { camsId, camId } = useCamsStore
+            .getState()
+            .createCams(threadRef, thread.title, Date.now());
+          openCam(camsId, camId);
+          return;
+        }
+        if (clicked.value.startsWith("cams-add:")) {
+          const targetCamsId = clicked.value.slice("cams-add:".length);
+          const store = useCamsStore.getState();
+          const targetCams = store.cams[targetCamsId];
+          if (!targetCams) return;
+          const { camId, existed } = store.addCam(
+            targetCamsId,
+            { threadRef, nextTo: targetCams.lastFocusedCamId, side: "right" },
+            Date.now(),
+          );
+          if (!camId) return;
+          const updated = useCamsStore.getState().cams[targetCamsId];
+          if (!existed && updated) {
+            warnIfPastSoftLimit(listCams(updated.root).length);
+          }
+          openCam(targetCamsId, camId);
+          return;
+        }
         if (clicked.value?.startsWith("snooze:")) {
           const preset =
             clicked.value === "snooze:custom"
@@ -3727,6 +3855,52 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                       );
                     };
                     const from = isContextDrag ? null : (dragState?.activeSection ?? null);
+                    const pushCamsRows = (
+                      rows: ReturnType<typeof camsSidebarRows>,
+                      options: {
+                        readonly keyPrefix: string;
+                        readonly showHeader?: boolean;
+                        readonly hasRemainingThreads?: boolean;
+                      },
+                    ) => {
+                      if (rows.length === 0) return;
+                      if (options.showHeader) {
+                        items.push(
+                          <li
+                            key={`${options.keyPrefix}:cams-header`}
+                            className="list-none px-2 pt-1 pb-0.5 text-3xs font-medium tracking-wider text-muted-foreground/70 uppercase"
+                          >
+                            {gt`Cams`}
+                          </li>,
+                        );
+                      }
+                      for (const entry of rows) {
+                        items.push(
+                          <CamsSidebarRow
+                            key={`cams:${entry.id}`}
+                            cams={entry}
+                            active={openCams?.id === entry.id}
+                            focusedThreadKey={openCams?.id === entry.id ? routeThreadKey : null}
+                            threadByKey={threadByKey}
+                            timestampFormat={timestampFormat}
+                            snoozeNow={snoozeNow}
+                            supportsTriage={(environmentId) => serverConfigs.has(environmentId)}
+                            onSettleThread={attemptSettleStable}
+                            onSnoozeThread={attemptSnooze}
+                            onThreadContextMenu={handleThreadContextMenu}
+                          />,
+                        );
+                      }
+                      if (options.hasRemainingThreads) {
+                        items.push(
+                          <li
+                            key={`${options.keyPrefix}:cams-divider`}
+                            role="separator"
+                            className="my-1.5 list-none border-t border-sidebar-border/60"
+                          />,
+                        );
+                      }
+                    };
                     const items: ReactNode[] = [
                       <SidebarDraftBlock
                         key="draft-sessions"
@@ -3746,6 +3920,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                       if (item.kind === "thread") {
                         // Folders draw active rows in their own place below.
                         if (projectFolders !== null && item.section === "active") continue;
+                        if (coveredThreadKeys.has(item.key)) continue;
                         items.push(renderThreadRow(threadByKey.get(item.key)!, item.section));
                         continue;
                       }
@@ -3753,6 +3928,15 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                         for (const folder of projectFolders) {
                           const folderRow = sidebarFolderRowId(folder.group.projectKey);
                           const showMore = !folder.collapsed && folder.hiddenThreads.length > 0;
+                          const folderCams = !folder.collapsed
+                            ? (folderCamsByKey.get(folder.group.projectKey) ?? [])
+                            : [];
+                          const standaloneFolderThreads = folder.threads.filter(
+                            (thread) =>
+                              !coveredThreadKeys.has(
+                                scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id)),
+                              ),
+                          );
                           items.push(
                             <SidebarProjectFolderHeader
                               key={`project-folder:${folder.group.projectKey}`}
@@ -3764,7 +3948,13 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                               onContextMenu={handleProjectFolderContextMenu}
                             />,
                           );
-                          for (const thread of folder.threads) {
+                          if (!folder.collapsed) {
+                            pushCamsRows(folderCams, {
+                              keyPrefix: `folder:${folder.group.projectKey}`,
+                              hasRemainingThreads: standaloneFolderThreads.length > 0,
+                            });
+                          }
+                          for (const thread of standaloneFolderThreads) {
                             items.push(renderThreadRow(thread, "active", folderRow));
                           }
                           if (showMore || folder.canShowLess) {
@@ -3813,6 +4003,15 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                               isDropTarget={dragTargetSection === "pinned"}
                             />,
                           );
+                          pushCamsRows(pinnedCams, {
+                            keyPrefix: "pinned",
+                            hasRemainingThreads: pinnedThreads.some(
+                              (thread) =>
+                                !coveredThreadKeys.has(
+                                  scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id)),
+                                ),
+                            ),
+                          });
                           break;
                         case "pinned-divider":
                           items.push(
@@ -3842,6 +4041,16 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                               isDropTarget={dragTargetSection === "active"}
                             />,
                           );
+                          pushCamsRows(activeCams, {
+                            keyPrefix: "active",
+                            showHeader: true,
+                            hasRemainingThreads: activeThreads.some(
+                              (thread) =>
+                                !coveredThreadKeys.has(
+                                  scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id)),
+                                ),
+                            ),
+                          });
                           break;
                         case "working-header":
                           items.push(
@@ -3850,20 +4059,33 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                               marker="working-header"
                               className="mt-auto"
                               label={gt({ context: "sidebar section" })`Working`}
-                              count={workingThreads.length}
+                              count={workingShelfCount}
                               toggle={{
                                 expanded: workingShelfExpanded,
                                 onToggle: toggleWorkingShelf,
                               }}
                             />,
                           );
+                          if (workingShelfExpanded) {
+                            pushCamsRows(workingCams, {
+                              keyPrefix: "working",
+                              hasRemainingThreads: visibleWorkingThreads.some(
+                                (thread) =>
+                                  !coveredThreadKeys.has(
+                                    scopedThreadKey(
+                                      scopeThreadRef(thread.environmentId, thread.id),
+                                    ),
+                                  ),
+                              ),
+                            });
+                          }
                           break;
                         case "snoozed-header":
                           items.push(
                             <SidebarSectionHeader
                               key="snoozed-shelf-header"
                               marker="snoozed-header"
-                              className={cn(workingThreads.length === 0 && "mt-auto")}
+                              className={cn(!hasWorkingShelf && "mt-auto")}
                               label={gt({ context: "sidebar section" })`Snoozed`}
                               count={snoozedThreads.length}
                               toggle={{
@@ -3872,6 +4094,19 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                               }}
                             />,
                           );
+                          if (snoozedShelfExpanded) {
+                            pushCamsRows(snoozedCams, {
+                              keyPrefix: "snoozed",
+                              hasRemainingThreads: visibleSnoozedThreads.some(
+                                (thread) =>
+                                  !coveredThreadKeys.has(
+                                    scopedThreadKey(
+                                      scopeThreadRef(thread.environmentId, thread.id),
+                                    ),
+                                  ),
+                              ),
+                            });
+                          }
                           break;
                         case "settled-header":
                           items.push(
@@ -3879,7 +4114,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                               key="settled-shelf-header"
                               marker="settled-header"
                               className={cn(
-                                workingThreads.length + snoozedThreads.length === 0 && "mt-auto",
+                                !hasWorkingShelf && snoozedThreads.length === 0 && "mt-auto",
                               )}
                               label={gt({ context: "sidebar section" })`Settled`}
                               count={settledCount}
@@ -3909,6 +4144,19 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                               isDropTarget={dragTargetSection === "settled"}
                             />,
                           );
+                          if (settledShelfExpanded) {
+                            pushCamsRows(settledCams, {
+                              keyPrefix: "settled",
+                              hasRemainingThreads: renderedSettledThreads.some(
+                                (thread) =>
+                                  !coveredThreadKeys.has(
+                                    scopedThreadKey(
+                                      scopeThreadRef(thread.environmentId, thread.id),
+                                    ),
+                                  ),
+                              ),
+                            });
+                          }
                           break;
                       }
                     }

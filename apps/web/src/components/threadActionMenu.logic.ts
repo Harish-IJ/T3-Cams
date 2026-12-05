@@ -12,6 +12,9 @@ export type ThreadActionMenuId =
   | "project-settings"
   | "pin"
   | "unpin"
+  | "cams-menu"
+  | "cams-new"
+  | `cams-add:${string}`
   | "settle"
   | "unsettle"
   | "auto-settle"
@@ -132,10 +135,14 @@ export interface ThreadActionMenuState {
   readonly canMoveWorkspace?: boolean;
   /** A No project thread with its own folder, on a server that can promote it. */
   readonly canTurnIntoProject?: boolean;
+  readonly cams?: ReadonlyArray<{ readonly id: string; readonly name: string }>;
 }
 
 /** Local navigation, read markers, and copying remain available to read-only clients. */
 export function threadActionRequiresOperate(action: ThreadActionMenuId): boolean {
+  if (action === "cams-menu" || action === "cams-new" || action.startsWith("cams-add:")) {
+    return false;
+  }
   return ![
     "find",
     "new-thread-on-branch",
@@ -194,6 +201,22 @@ export function buildThreadActionMenuItems(
             : { id: "pin" as const, label: resolve(msg("Pin thread")), icon: "pin" },
         ]
       : []),
+    {
+      id: "cams-menu",
+      label: resolve(msg("Add to Cams")),
+      icon: "layout-grid",
+      children: [
+        ...(state.cams ?? []).map((entry) => ({
+          id: `cams-add:${entry.id}` as const,
+          label: entry.name,
+        })),
+        {
+          id: "cams-new" as const,
+          label: resolve(msg("New Cams")),
+          separatorBefore: (state.cams?.length ?? 0) > 0,
+        },
+      ],
+    },
     ...(state.supports.settlement
       ? [
           state.isSettled
