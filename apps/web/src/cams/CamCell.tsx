@@ -83,7 +83,7 @@ export function CamCell({ camsId, cam, focused, hostRef, extraBottomInsetPx = 0 
         />
       ) : null}
       <CamHeader camsId={camsId} cam={cam} focused={focused} hostRef={hostRef} />
-      <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
+      <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden pr-1">
         {cam.threadRef === null ? (
           <EmptyCam camsId={camsId} camId={cam.id} focusedThreadRef={hostRef} />
         ) : (
