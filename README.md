@@ -1,10 +1,12 @@
-<h1 align="center">T3 x IJ</h1>
+<h1 align="center">T3</h1>
+
+<p align="center"><strong>CAMS ~ fork by IJ</strong></p>
 
 <p align="center">A personal, unofficial fork of the T3 Code source code, by <a href="https://github.com/Harish-IJ">Harish-IJ</a>.</p>
 
-> **Unofficial.** T3 x IJ is not affiliated with, endorsed by, or maintained by T3 Tools, Inc. "T3 Code" is a trademark of T3 Tools, Inc. For the official app, go to [t3.codes](https://t3.codes) or [github.com/pingdotgg/t3code](https://github.com/pingdotgg/t3code). See [Trademarks](#trademarks).
+> **Unofficial.** This fork is not affiliated with, endorsed by, or maintained by T3 Tools, Inc. "T3 Code" is a trademark of T3 Tools, Inc. For the official app, go to [t3.codes](https://t3.codes) or [github.com/pingdotgg/t3code](https://github.com/pingdotgg/t3code). See [Trademarks](#trademarks).
 
-T3 x IJ runs the coding agents on your machine and gives them one fast interface. It works with Claude Code, Codex, Cursor, OpenCode, Grok Build, Antigravity, Kiro, Pi, Muse Code, fx, and any [ACP](./docs/user/providers-acp.md) agent.
+T3 (CAMS ~ fork by IJ) runs the coding agents on your machine and gives them one fast interface. It works with Claude Code, Codex, Cursor, OpenCode, Grok Build, Antigravity, Kiro, Pi, Muse Code, fx, and any [ACP](./docs/user/providers-acp.md) agent.
 
 ## What is different in this fork
 
@@ -55,4 +57,4 @@ The source code is licensed under the [MIT License](./LICENSE), as in upstream.
 
 ## Trademarks
 
-The MIT license applies only to the source code. It gives no rights to the trademarks, names, logos, or icons of T3 Tools, Inc., including **T3 Code**. This fork uses its own name, T3 x IJ, and states that it is unofficial. See [TRADEMARK.md](./TRADEMARK.md) for the full upstream policy.
+The MIT license applies only to the source code. It gives no rights to the trademarks, names, logos, or icons of T3 Tools, Inc., including **T3 Code**. This fork displays the tagline `CAMS ~ fork by IJ` and states that it is unofficial. See [TRADEMARK.md](./TRADEMARK.md) for the full upstream policy.

@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 
-import { APP_BASE_NAME } from "../../branding";
+import { APP_TAGLINE } from "../../branding";
+import { T3Wordmark } from "../T3Wordmark";
 
 export function StandalonePage({ children }: { readonly children: ReactNode }) {
   return (
@@ -22,8 +23,13 @@ export function StandalonePageHeader({
 }) {
   return (
     <>
-      <div className="flex items-baseline justify-between gap-3 text-muted-foreground">
-        <span className="text-lg font-medium tracking-tight text-foreground">{APP_BASE_NAME}</span>
+      <div className="flex items-center justify-between gap-3 text-muted-foreground">
+        <span className="flex items-center gap-2" role="img" aria-label="T3">
+          <T3Wordmark className="h-3 w-auto shrink-0 text-foreground" aria-hidden />
+          <span className="font-tagline text-xs leading-none font-normal text-muted-foreground">
+            {APP_TAGLINE}
+          </span>
+        </span>
         {context ? <span className="text-sm">{context}</span> : null}
       </div>
       <h1 className="mt-6 text-xl leading-tight font-semibold">{title}</h1>

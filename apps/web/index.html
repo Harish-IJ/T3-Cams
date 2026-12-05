@@ -10,6 +10,12 @@
     <link rel="icon" href="/favicon.ico" sizes="48x48" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&display=swap"
+      rel="stylesheet"
+    />
     <script>
       (() => {
         const LIGHT_BACKGROUND = "#ffffff";
@@ -445,9 +451,28 @@
         object-fit: contain;
       }
 
+      #boot-shell-tagline {
+        position: absolute;
+        top: calc(100% - 4px);
+        margin: 0;
+        white-space: nowrap;
+        text-align: center;
+        font:
+          400 12px / 1.4 "Space Mono",
+          ui-monospace,
+          "SF Mono",
+          "SFMono-Regular",
+          Menlo,
+          Consolas,
+          "Liberation Mono",
+          monospace;
+        letter-spacing: 0.02em;
+        opacity: 0.65;
+      }
+
       #boot-shell-progress {
         position: absolute;
-        top: 100%;
+        top: calc(100% + 22px);
         width: min(360px, 80vw);
         text-align: center;
         font: 13px system-ui;
@@ -690,13 +715,14 @@
       if (desktopDisplayName) document.title = desktopDisplayName;
     </script>
     <!-- vite.config.ts stamps the web build's channel into this title. -->
-    <title>T3 x IJ</title>
+    <title>T3</title>
   </head>
   <body>
     <div id="root">
       <div id="boot-shell">
-        <div id="boot-shell-card" aria-label="T3 x IJ splash screen">
-          <img id="boot-shell-logo" src="/apple-touch-icon.png" alt="T3 x IJ" />
+        <div id="boot-shell-card" aria-label="T3 splash screen">
+          <img id="boot-shell-logo" src="/apple-touch-icon.png" alt="T3" />
+          <p id="boot-shell-tagline">CAMS ~ fork by IJ</p>
           <p id="boot-shell-progress" role="status" aria-live="polite"></p>
         </div>
       </div>
