@@ -3,7 +3,11 @@ import type { ScopedThreadRef } from "@t3tools/contracts";
 import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useRef, type ReactNode } from "react";
 
-import { selectThreadRightPanelState, useRightPanelStore } from "../rightPanelStore";
+import {
+  selectThreadPanelVisibility,
+  selectThreadRightPanelState,
+  useRightPanelStore,
+} from "../rightPanelStore";
 import { useQuietThreadShell } from "../state/entities";
 import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../terminalUiStateStore";
 import { CAM_COLOR_STYLES } from "./camColors";
@@ -69,8 +73,8 @@ export function CamsFrameProvider({ threadRef, children }: CamsFrameProviderProp
       terminalStore.terminalUiStateByThreadKey,
       threadRef,
     );
-    if (prevTerminal.terminalOpen && !nextTerminal.terminalOpen) {
-      terminalStore.setTerminalOpen(threadRef, true);
+    if (prevTerminal.terminalOpen !== nextTerminal.terminalOpen) {
+      terminalStore.setTerminalOpen(threadRef, prevTerminal.terminalOpen);
     }
 
     const rightPanelStore = useRightPanelStore.getState();
@@ -84,6 +88,23 @@ export function CamsFrameProvider({ threadRef, children }: CamsFrameProviderProp
         rightPanelStore.closeAllSurfaces(threadRef);
       }
       rightPanelStore.show(threadRef);
+    } else if (!prevRightPanel.isOpen && nextRightPanel.isOpen) {
+      rightPanelStore.close(threadRef);
+    }
+
+    const prevThreadPanel = selectThreadPanelVisibility(
+      rightPanelStore.threadPanelVisibilityByThreadKey,
+      previous.threadRef,
+    );
+    const nextThreadPanel = selectThreadPanelVisibility(
+      rightPanelStore.threadPanelVisibilityByThreadKey,
+      threadRef,
+    );
+    if (prevThreadPanel.inlineOpen !== nextThreadPanel.inlineOpen) {
+      rightPanelStore.setThreadPanelOpen(threadRef, "inline", prevThreadPanel.inlineOpen);
+    }
+    if (prevThreadPanel.popoverOpen !== nextThreadPanel.popoverOpen) {
+      rightPanelStore.setThreadPanelOpen(threadRef, "popover", prevThreadPanel.popoverOpen);
     }
   }, [previousFocusRef, resolvedCamsId, routeThreadKey, threadRef]);
 
