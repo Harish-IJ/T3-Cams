@@ -10,9 +10,9 @@ T3 (CAMS ~ fork by IJ) runs the coding agents on your machine and gives them one
 
 ## What is different in this fork
 
-| Feature                                                                                                                                                        | Status  |
-| -------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- |
-| **Cams**: watch several threads side by side in split panes, with one shared composer that follows the focused pane, a live view, and Cams rows in the sidebar | Planned |
+| Feature                                                                                                                                                                                   | Status    |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------- |
+| **Cams**: watch several threads side by side in split panes (desktop), with one shared composer that follows the focused pane, animated status indicators, and Cams groups in the sidebar | Available |
 
 Everything else follows upstream T3 Code. This fork is rebased on upstream often, so internal names (`@t3tools/*` packages, `t3code:` storage keys, the `t3` command) stay the same as upstream.
 

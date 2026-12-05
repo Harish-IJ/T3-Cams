@@ -119,7 +119,7 @@ export function SidebarBrandWidthProbe({
       ref={observeWidth}
     >
       <div className="ml-[var(--workspace-titlebar-content-left)] flex gap-1">
-        <SidebarBrandMark onBackdrop={false} />
+        <SidebarBrandMark onBackdrop={false} showTagline={false} />
         {isElectron ? <div className="w-[calc(2*var(--workspace-titlebar-control-size))]" /> : null}
       </div>
     </div>
@@ -186,18 +186,26 @@ function SidebarBrand({ onBackdrop }: { onBackdrop: boolean }) {
   );
 }
 
-function SidebarBrandMark({ onBackdrop }: { onBackdrop: boolean }) {
+function SidebarBrandMark({
+  onBackdrop,
+  showTagline = true,
+}: {
+  onBackdrop: boolean;
+  showTagline?: boolean;
+}) {
   return (
     <span className="inline-flex min-w-0 items-center gap-1.5 text-sm font-medium tracking-tight">
       <T3Wordmark aria-label="T3" className="h-[1cap] w-auto shrink-0" />
-      <span
-        className={cn(
-          "truncate font-tagline text-3xs leading-snug font-bold tracking-normal",
-          onBackdrop ? "text-white/70" : "text-muted-foreground",
-        )}
-      >
-        {APP_TAGLINE}
-      </span>
+      {showTagline ? (
+        <span
+          className={cn(
+            "truncate font-tagline text-3xs leading-snug font-bold tracking-normal",
+            onBackdrop ? "text-white/70" : "text-muted-foreground",
+          )}
+        >
+          {APP_TAGLINE}
+        </span>
+      ) : null}
     </span>
   );
 }

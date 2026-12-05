@@ -24,8 +24,8 @@ export function StandalonePageHeader({
   return (
     <>
       <div className="flex items-center justify-between gap-3 text-muted-foreground">
-        <span className="flex items-center gap-2" role="img" aria-label="T3">
-          <T3Wordmark className="h-3 w-auto shrink-0 text-foreground" aria-hidden />
+        <span className="flex items-center gap-2">
+          <T3Wordmark className="h-3 w-auto shrink-0 text-foreground" aria-label="T3" />
           <span className="font-tagline text-xs leading-none font-normal text-muted-foreground">
             {APP_TAGLINE}
           </span>

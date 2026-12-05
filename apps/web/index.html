@@ -10,12 +10,6 @@
     <link rel="icon" href="/favicon.ico" sizes="48x48" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="manifest" href="/manifest.webmanifest" />
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link
-      href="https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&display=swap"
-      rel="stylesheet"
-    />
     <script>
       (() => {
         const LIGHT_BACKGROUND = "#ffffff";
@@ -449,6 +443,22 @@
         width: 64px;
         height: 64px;
         object-fit: contain;
+      }
+
+      @font-face {
+        font-family: "Space Mono";
+        font-style: normal;
+        font-weight: 400;
+        font-display: swap;
+        src: url("/fonts/space-mono-latin-400.woff2") format("woff2");
+      }
+
+      @font-face {
+        font-family: "Space Mono";
+        font-style: normal;
+        font-weight: 700;
+        font-display: swap;
+        src: url("/fonts/space-mono-latin-700.woff2") format("woff2");
       }
 
       #boot-shell-tagline {
