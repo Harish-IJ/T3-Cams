@@ -1,5 +1,5 @@
 import type { ScopedThreadRef } from "@t3tools/contracts";
-import { useState, type DragEvent, type PointerEvent, type ReactNode } from "react";
+import { useState, type DragEvent, type PointerEvent } from "react";
 
 import ChatView from "../components/ChatView";
 import { BackgroundThreadContext } from "../components/chat/backgroundThread";
@@ -25,7 +25,6 @@ export interface CamCellProps {
   readonly cam: CamLeaf;
   readonly focused: boolean;
   readonly hostRef: ScopedThreadRef;
-  readonly timeline?: ReactNode;
   readonly extraBottomInsetPx?: number;
 }
 
@@ -99,7 +98,7 @@ export function CamCell({ camsId, cam, focused, hostRef, extraBottomInsetPx = 0 
                   threadId={cam.threadRef.threadId}
                   routeKind="server"
                   embedded={parentPanel}
-                  composerVisibility="never"
+                  hideComposer
                   extraBottomInsetPx={extraBottomInsetPx}
                 />
               </ComposerHandleContext>

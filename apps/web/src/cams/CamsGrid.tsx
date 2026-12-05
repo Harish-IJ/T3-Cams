@@ -1,6 +1,6 @@
 import type { ScopedThreadRef } from "@t3tools/contracts";
 import { useGT } from "gt-react";
-import { Fragment, useEffect, useRef, useState, type DragEvent, type ReactNode } from "react";
+import { Fragment, useEffect, useRef, useState, type DragEvent } from "react";
 import {
   Group,
   Panel,
@@ -26,8 +26,6 @@ import {
   type CamSplit,
 } from "./camsTree";
 
-export { warnIfPastSoftLimit } from "./camsSoftLimit";
-
 const COMPOSER_OVERLAY_BOTTOM_INSET_PX = 168;
 
 function isBottomEdgeCam(rect: { readonly y: number; readonly h: number } | undefined): boolean {
@@ -38,10 +36,9 @@ export interface CamsGridProps {
   readonly camsId: string;
   readonly focusedCamId: string;
   readonly hostRef: ScopedThreadRef;
-  readonly timeline: ReactNode;
 }
 
-export function CamsGrid({ camsId, focusedCamId, hostRef, timeline }: CamsGridProps) {
+export function CamsGrid({ camsId, focusedCamId, hostRef }: CamsGridProps) {
   const gt = useGT();
   const containerRef = useRef<HTMLDivElement | null>(null);
   const [containerWidth, setContainerWidth] = useState(0);
@@ -136,7 +133,6 @@ export function CamsGrid({ camsId, focusedCamId, hostRef, timeline }: CamsGridPr
               cam={activeNarrowCam}
               focused={activeNarrowCam.id === focusedCamId}
               hostRef={hostRef}
-              timeline={activeNarrowCam.id === focusedCamId ? timeline : undefined}
               extraBottomInsetPx={COMPOSER_OVERLAY_BOTTOM_INSET_PX}
             />
           </div>
@@ -148,7 +144,6 @@ export function CamsGrid({ camsId, focusedCamId, hostRef, timeline }: CamsGridPr
             cam={maximizedCam}
             focused={maximizedCam.id === focusedCamId}
             hostRef={hostRef}
-            timeline={maximizedCam.id === focusedCamId ? timeline : undefined}
             extraBottomInsetPx={COMPOSER_OVERLAY_BOTTOM_INSET_PX}
           />
         </div>
@@ -158,7 +153,6 @@ export function CamsGrid({ camsId, focusedCamId, hostRef, timeline }: CamsGridPr
           node={camsEntry.root}
           focusedCamId={focusedCamId}
           hostRef={hostRef}
-          timeline={timeline}
           rects={rects}
         />
       )}
@@ -298,14 +292,12 @@ function CamsSplitNode({
   node,
   focusedCamId,
   hostRef,
-  timeline,
   rects,
 }: {
   readonly camsId: string;
   readonly node: CamNode;
   readonly focusedCamId: string;
   readonly hostRef: ScopedThreadRef;
-  readonly timeline: ReactNode;
   readonly rects: ReadonlyMap<string, { readonly y: number; readonly h: number }>;
 }) {
   if (node.kind === "cam") {
@@ -316,7 +308,6 @@ function CamsSplitNode({
         cam={node}
         focused={isFocused}
         hostRef={hostRef}
-        timeline={isFocused ? timeline : undefined}
         extraBottomInsetPx={
           isBottomEdgeCam(rects.get(node.id)) ? COMPOSER_OVERLAY_BOTTOM_INSET_PX : 0
         }
@@ -330,7 +321,6 @@ function CamsSplitNode({
       split={node}
       focusedCamId={focusedCamId}
       hostRef={hostRef}
-      timeline={timeline}
       rects={rects}
     />
   );
@@ -341,14 +331,12 @@ function CamsSplitGroup({
   split,
   focusedCamId,
   hostRef,
-  timeline,
   rects,
 }: {
   readonly camsId: string;
   readonly split: CamSplit;
   readonly focusedCamId: string;
   readonly hostRef: ScopedThreadRef;
-  readonly timeline: ReactNode;
   readonly rects: ReadonlyMap<string, { readonly y: number; readonly h: number }>;
 }) {
   const isRow = split.direction === "row";
@@ -399,7 +387,6 @@ function CamsSplitGroup({
                 node={child}
                 focusedCamId={focusedCamId}
                 hostRef={hostRef}
-                timeline={timeline}
                 rects={rects}
               />
             </Panel>

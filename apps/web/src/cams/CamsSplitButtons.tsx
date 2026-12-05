@@ -8,7 +8,7 @@ import { SharedTooltipTrigger } from "../components/ui/shared-tooltip";
 import { shortcutLabelForCommand } from "../keybindings";
 import { primaryServerKeybindingsAtom } from "../state/server";
 import { splitFromThread } from "./camsCommands";
-import { warnIfPastSoftLimit } from "./CamsGrid";
+import { warnIfPastSoftLimit } from "./camsSoftLimit";
 import { useOpenCam, useOpenCamsId } from "./camsRoute";
 import type { SplitSide } from "./camsTree";
 

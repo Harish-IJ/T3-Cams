@@ -35,8 +35,10 @@ export function workingShelfCams(
   for (const id of state.order) {
     const entry = state.cams[id];
     if (!entry) continue;
-    const first = firstThreadOf(entry);
-    if (first === null || !candidateThreadKeys.has(scopedThreadKey(first))) continue;
+    const hasCandidate = listCams(entry.root).some(
+      (cam) => cam.threadRef !== null && candidateThreadKeys.has(scopedThreadKey(cam.threadRef)),
+    );
+    if (!hasCandidate) continue;
     if (camsCombinedStatus(entry, resolveStatus) === "working") {
       result.push(entry);
     }

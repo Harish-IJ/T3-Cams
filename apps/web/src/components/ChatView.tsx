@@ -155,7 +155,6 @@ import {
 import { BackgroundThreadContext } from "./chat/backgroundThread";
 import { WorkspaceMutationIdContext } from "./chat/ChatMarkdownMedia";
 import { CamsFrameContext } from "../cams/camsFrameContext";
-import { shouldMountComposer, type ComposerVisibility } from "../cams/composerVisibility";
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import {
   assistantCitationFromLocation,
@@ -476,7 +475,7 @@ type ChatViewProps =
       onDiffPanelOpen?: () => void;
       reserveTitleBarControlInset?: boolean;
       forceExpandedMobileComposer?: boolean;
-      composerVisibility?: ComposerVisibility;
+      hideComposer?: boolean;
       extraBottomInsetPx?: number;
       /** A side chat in its parent's right panel; the parent keeps the keyboard and workspace UI. */
       embedded?: SideChatParentPanel;
@@ -489,7 +488,7 @@ type ChatViewProps =
       onDiffPanelOpen?: () => void;
       reserveTitleBarControlInset?: boolean;
       forceExpandedMobileComposer?: boolean;
-      composerVisibility?: ComposerVisibility;
+      hideComposer?: boolean;
       extraBottomInsetPx?: number;
       embedded?: never;
       routeKind: "draft";
@@ -571,7 +570,7 @@ export default function ChatView(props: ChatViewProps) {
     onDiffPanelOpen,
     reserveTitleBarControlInset = true,
     forceExpandedMobileComposer = false,
-    composerVisibility = "always",
+    hideComposer = false,
     extraBottomInsetPx = 0,
     embedded: parentPanel,
   } = props;
@@ -2050,13 +2049,7 @@ export default function ChatView(props: ChatViewProps) {
     turnDiffSummaries.some((summary) => summary.repositories !== undefined);
   // Provider-native subagents cannot take messages; approvals and questions go to the top-level parent.
   const showProviderSubagentBar = isProviderSubagent;
-  const composerMounted =
-    !showProviderSubagentBar &&
-    shouldMountComposer({
-      visibility: composerVisibility,
-      hasPendingApproval: activePendingApproval !== null,
-      hasPendingUserInput: activePendingUserInput !== null,
-    });
+  const composerMounted = !showProviderSubagentBar && !hideComposer;
   const providerSubagentModels = selectedProviderEntry?.models ?? EMPTY_PROVIDER_MODELS;
   // Providers can report dated model ids or aliases.
   const providerSubagentModelSlug = selectedProviderEntry
@@ -3729,7 +3722,7 @@ export default function ChatView(props: ChatViewProps) {
     addFolders: addDroppedFoldersToComposer,
   });
 
-  const timelineRegion = (
+  const timelineRegion = camsFrame ? null : (
     <div {...conversationArea} className="relative flex min-h-0 flex-1 flex-col bg-background">
       <WorkspaceMutationIdContext value={workspaceMutationId}>
         <ThreadTimeline
@@ -3968,7 +3961,7 @@ export default function ChatView(props: ChatViewProps) {
                 setThreadErrorBannerDismissTick={setThreadErrorBannerDismissTick}
               />
             )}
-            {camsFrame ? camsFrame.renderTimeline(timelineRegion) : timelineRegion}
+            {camsFrame ? camsFrame.renderGrid() : timelineRegion}
 
             <div
               {...workspaceAreaProps(
@@ -4021,7 +4014,6 @@ export default function ChatView(props: ChatViewProps) {
                     }
                   >
                     <ChildThreadApprovals threadRef={activeThreadRef} />
-                    {camsFrame?.composerBanner ? camsFrame.composerBanner : null}
                     <div className="relative">
                       <ComposerSurface.Shell contextRow={showComposerContextStrip}>
                         <ComposerSurface.Host

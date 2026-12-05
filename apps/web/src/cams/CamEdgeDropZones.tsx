@@ -18,7 +18,6 @@ export interface CamEdgeDropZonesProps {
   readonly camsId: string;
   readonly cam: CamLeaf;
   readonly hostRef?: ScopedThreadRef;
-  readonly onAdded?: (camId: string) => void;
 }
 
 const FALLBACK_ENV_ID = EnvironmentId.make("cams");
@@ -38,7 +37,7 @@ export function CamEdgeDropZones(props: CamEdgeDropZonesProps) {
   return <CamEdgeDropZonesOverlay {...props} />;
 }
 
-function CamEdgeDropZonesOverlay({ camsId, cam, hostRef, onAdded }: CamEdgeDropZonesProps) {
+function CamEdgeDropZonesOverlay({ camsId, cam, hostRef }: CamEdgeDropZonesProps) {
   const gt = useGT();
   const openCam = useOpenCam();
   const rightRef = useRef<HTMLDivElement | null>(null);
@@ -63,7 +62,6 @@ function CamEdgeDropZonesOverlay({ camsId, cam, hostRef, onAdded }: CamEdgeDropZ
     if (!existed && updated) {
       warnIfPastSoftLimit(listCams(updated.root).length);
     }
-    onAdded?.(camId);
     openCam(camsId, camId);
   };
 
@@ -82,7 +80,6 @@ function CamEdgeDropZonesOverlay({ camsId, cam, hostRef, onAdded }: CamEdgeDropZ
     useCamsStore.getState().setCamThread(camsId, cam.id, toScopedThreadRef(dropped));
     const updated = useCamsStore.getState().cams[camsId];
     const targetCamId = updated?.lastFocusedCamId ?? cam.id;
-    onAdded?.(targetCamId);
     openCam(camsId, targetCamId);
   });
 

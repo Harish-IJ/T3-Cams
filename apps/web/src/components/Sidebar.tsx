@@ -1548,7 +1548,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     return mapping;
   })();
 
-  const navigateToThread = (threadRef: ScopedThreadRef, explicitCamsId?: string) => {
+  const navigateToThread = (threadRef: ScopedThreadRef) => {
     if (useThreadSelectionStore.getState().selectedThreadKeys.size > 0) {
       clearSelection();
     }
@@ -1558,7 +1558,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     const targetCamsId = threadClickCamsId({
       openCams: openCamsId ? (useCamsStore.getState().cams[openCamsId] ?? null) : null,
       threadKey: scopedThreadKey(threadRef),
-      explicitCamsId,
     });
     return router.navigate(camThreadLink(threadRef, targetCamsId));
   };
@@ -1670,11 +1669,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   };
 
   const readOpensPullRequestsInRightPanel = useStableCallback(() => routeThreadRef !== null);
-  const handleThreadClick = (
-    event: ReactMouseEvent,
-    threadRef: ScopedThreadRef,
-    explicitCamsId?: string,
-  ) => {
+  const handleThreadClick = (event: ReactMouseEvent, threadRef: ScopedThreadRef) => {
     if (isSidebarNestedLinkClick(event.target)) return;
     const isMac = isMacPlatform(navigator.platform);
     const isModClick = isMac ? event.metaKey : event.ctrlKey;
@@ -1694,10 +1689,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       return;
     }
     // macOS keeps counting quick clicks across rows, so only the open row's trailing click is a double-click.
-    if (isTrailingDoubleClick(event.detail) && routeThreadKey === threadKey && !explicitCamsId) {
+    if (isTrailingDoubleClick(event.detail) && routeThreadKey === threadKey) {
       return;
     }
-    navigateToThread(threadRef, explicitCamsId);
+    navigateToThread(threadRef);
   };
   const handleThreadClickStable = useStableCallback(handleThreadClick);
 
@@ -2081,6 +2076,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       ),
     );
   const workingThreadKeys = workingShelfEnabled ? threadKeysOf(workingThreads) : undefined;
+  const liveSkipAnchorKeys =
+    camsOrder.length > 0 &&
+    ((workingThreadKeys?.size ?? 0) > 0 || snoozedThreadKeys.size > 0 || settledThreadKeys.size > 0)
+      ? new Set([...(workingThreadKeys ?? []), ...snoozedThreadKeys, ...settledThreadKeys])
+      : undefined;
   const allWorkingCams =
     workingShelfEnabled && camsOrder.length > 0
       ? workingShelfCams(
@@ -2095,20 +2095,21 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const workingCamsIds =
     allWorkingCams.length > 0 ? new Set(allWorkingCams.map((entry) => entry.id)) : undefined;
   const camsSectionOptions =
-    workingCamsIds !== undefined || workingThreadKeys !== undefined
+    workingCamsIds !== undefined || liveSkipAnchorKeys !== undefined
       ? {
           ...(workingCamsIds !== undefined ? { excludeIds: workingCamsIds } : {}),
-          ...(workingThreadKeys !== undefined ? { skipAnchorThreadKeys: workingThreadKeys } : {}),
+          ...(liveSkipAnchorKeys !== undefined ? { skipAnchorThreadKeys: liveSkipAnchorKeys } : {}),
         }
       : undefined;
   const pinnedCams =
     camsOrder.length > 0 && pinnedThreads.length > 0
-      ? camsSidebarRows(camsStoreSnapshot, threadKeysOf(pinnedThreads), camsSectionOptions)
+      ? camsSidebarRows(camsStoreSnapshot, new Set(pinnedKeys), camsSectionOptions)
       : [];
-  const activeCams =
-    projectFolders === null && camsOrder.length > 0 && activeThreads.length > 0
-      ? camsSidebarRows(camsStoreSnapshot, threadKeysOf(activeThreads), camsSectionOptions)
+  const allActiveCams =
+    camsOrder.length > 0 && activeThreads.length > 0
+      ? camsSidebarRows(camsStoreSnapshot, new Set(activeKeys), camsSectionOptions)
       : [];
+  const activeCams = projectFolders === null ? allActiveCams : [];
   const folderCamsByKey = new Map<string, ReturnType<typeof camsSidebarRows>>();
   if (projectFolders !== null && camsOrder.length > 0) {
     for (const folder of projectFolders) {
@@ -2125,13 +2126,33 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     }
   }
   const workingCams = workingShelfExpanded ? allWorkingCams : [];
-  const snoozedCams =
-    snoozedShelfExpanded && camsOrder.length > 0 && visibleSnoozedThreads.length > 0
-      ? camsSidebarRows(camsStoreSnapshot, threadKeysOf(visibleSnoozedThreads))
+  const liveCamsIds =
+    allWorkingCams.length + pinnedCams.length + allActiveCams.length > 0
+      ? new Set([
+          ...allWorkingCams.map((entry) => entry.id),
+          ...pinnedCams.map((entry) => entry.id),
+          ...allActiveCams.map((entry) => entry.id),
+        ])
+      : undefined;
+  const allSnoozedCams =
+    camsOrder.length > 0 && snoozedThreads.length > 0
+      ? camsSidebarRows(camsStoreSnapshot, snoozedThreadKeys, {
+          ...(liveCamsIds !== undefined ? { excludeIds: liveCamsIds } : {}),
+          ...(settledThreadKeys.size > 0 ? { skipAnchorThreadKeys: settledThreadKeys } : {}),
+        })
       : [];
+  const snoozedCams = snoozedShelfExpanded ? allSnoozedCams : [];
+  const settledExcludeIds =
+    (liveCamsIds?.size ?? 0) + allSnoozedCams.length > 0
+      ? new Set([...(liveCamsIds ?? []), ...allSnoozedCams.map((entry) => entry.id)])
+      : undefined;
   const settledCams =
     settledShelfExpanded && camsOrder.length > 0 && renderedSettledThreads.length > 0
-      ? camsSidebarRows(camsStoreSnapshot, threadKeysOf(renderedSettledThreads))
+      ? camsSidebarRows(
+          camsStoreSnapshot,
+          threadKeysOf(renderedSettledThreads),
+          settledExcludeIds !== undefined ? { excludeIds: settledExcludeIds } : undefined,
+        )
       : [];
   const coveredThreadKeys = camsCoveredThreadKeys([
     ...pinnedCams,

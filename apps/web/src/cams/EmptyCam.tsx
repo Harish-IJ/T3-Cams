@@ -12,12 +12,8 @@ import {
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import { T, useGT } from "gt-react";
 import { PlusIcon } from "lucide-react";
-import { useRef, useState } from "react";
+import { useState } from "react";
 
-import {
-  threadContextDropTargetProps,
-  useThreadContextDrop,
-} from "../components/chat/threadContextDrag";
 import { Button } from "../components/ui/button";
 import { useHandleNewThread } from "../hooks/useHandleNewThread";
 import { newThreadId } from "../lib/utils";
@@ -79,7 +75,6 @@ export interface EmptyCamProps {
 
 export function EmptyCam({ camsId, camId, focusedThreadRef }: EmptyCamProps) {
   const gt = useGT();
-  const containerRef = useRef<HTMLDivElement | null>(null);
   const [creating, setCreating] = useState(false);
   const openCam = useOpenCam();
   const visibleThreads = useVisibleThreadShells();
@@ -118,17 +113,6 @@ export function EmptyCam({ camsId, camId, focusedThreadRef }: EmptyCamProps) {
       (updated ? findCamByThread(updated.root, scopedThreadKey(ref))?.id : null) ?? camId;
     void openCam(camsId, targetCamId);
   };
-
-  useThreadContextDrop(
-    containerRef,
-    (focusedThreadRef?.environmentId ?? "") as EnvironmentId,
-    `${camsId}:${camId}`,
-    (refs, isActive) => {
-      if (!isActive() || refs.length === 0) return;
-      const dropped = refs[0]!;
-      assignThread(scopeThreadRef(dropped.environmentId, dropped.threadId));
-    },
-  );
 
   const runCreateNewThread = async () => {
     if (!targetProjectRef) return;
@@ -189,10 +173,8 @@ export function EmptyCam({ camsId, camId, focusedThreadRef }: EmptyCamProps) {
 
   return (
     <div
-      ref={containerRef}
-      {...threadContextDropTargetProps()}
       data-empty-cam={camId}
-      className="scrollbar-gutter-both flex h-full min-h-0 flex-col items-center justify-center gap-4 overflow-y-auto p-4 text-center data-[thread-context-over=true]:bg-accent/30"
+      className="scrollbar-gutter-both flex h-full min-h-0 flex-col items-center justify-center gap-4 overflow-y-auto p-4 text-center"
     >
       <div className="flex flex-col items-center gap-2">
         <p className="text-xs text-muted-foreground">

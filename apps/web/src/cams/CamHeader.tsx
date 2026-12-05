@@ -116,7 +116,7 @@ export function CamHeader({ camsId, cam, focused, hostRef }: CamHeaderProps) {
       data-cam-header={cam.id}
       data-cam-focused={focused ? "true" : "false"}
       data-cam-color={cam.color}
-      draggable={canDrag}
+      draggable={canDrag && !colorPickerOpen}
       onDragStart={handleDragStart}
       onDragEnd={handleDragEnd}
       className={cn(

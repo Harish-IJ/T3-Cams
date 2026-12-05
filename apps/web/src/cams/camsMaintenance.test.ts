@@ -4,7 +4,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import type { Cams } from "./camsStore";
 import { newCamLeaf, splitCam } from "./camsTree";
-import { threadsToPrune } from "./useCamsMaintenance";
+import { nextFocusedThreadAfterPrune, threadsToPrune } from "./useCamsMaintenance";
 
 const ENV_ID = EnvironmentId.make("env-1");
 
@@ -100,5 +100,48 @@ describe("threadsToPrune", () => {
       bootstrapped: true,
     });
     expect(result).toEqual([]);
+  });
+});
+
+describe("nextFocusedThreadAfterPrune", () => {
+  it("focuses the next surviving threaded cam when the focused thread is pruned", () => {
+    const refA = makeRef("thread-a");
+    const refB = makeRef("thread-b");
+    const cams = makeCams("c1", ["thread-a", null, "thread-b"]);
+
+    expect(
+      nextFocusedThreadAfterPrune({
+        openCams: cams,
+        routeThreadKey: scopedThreadKey(refA),
+        prunedThreadKeys: new Set([scopedThreadKey(refA)]),
+      }),
+    ).toEqual(refB);
+  });
+
+  it("returns null when a non-focused thread is pruned", () => {
+    const refA = makeRef("thread-a");
+    const refB = makeRef("thread-b");
+    const cams = makeCams("c1", ["thread-a", "thread-b"]);
+
+    expect(
+      nextFocusedThreadAfterPrune({
+        openCams: cams,
+        routeThreadKey: scopedThreadKey(refA),
+        prunedThreadKeys: new Set([scopedThreadKey(refB)]),
+      }),
+    ).toBeNull();
+  });
+
+  it("returns null when every threaded cam in the open Cams is pruned", () => {
+    const refA = makeRef("thread-a");
+    const cams = makeCams("c1", ["thread-a", null]);
+
+    expect(
+      nextFocusedThreadAfterPrune({
+        openCams: cams,
+        routeThreadKey: scopedThreadKey(refA),
+        prunedThreadKeys: new Set([scopedThreadKey(refA)]),
+      }),
+    ).toBeNull();
   });
 });

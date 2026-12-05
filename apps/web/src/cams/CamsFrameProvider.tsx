@@ -9,7 +9,8 @@ import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../termina
 import { CAM_COLOR_STYLES } from "./camColors";
 import { registerCamsCommands } from "./camsCommands";
 import { CamsFrameContext, type CamsFrame } from "./camsFrameContext";
-import { CamsGrid, warnIfPastSoftLimit } from "./CamsGrid";
+import { CamsGrid } from "./CamsGrid";
+import { warnIfPastSoftLimit } from "./camsSoftLimit";
 import { camThreadLink, resolveOpenCams, useOpenCam, useOpenCamsId } from "./camsRoute";
 import { useCamsStore } from "./camsStore";
 import { listCams } from "./camsTree";
@@ -122,15 +123,13 @@ export function CamsFrameProvider({ threadRef, children }: CamsFrameProviderProp
     listCams(resolved.cams.root).find((cam) => cam.id === resolved.focusedCamId) ?? null;
 
   const frame: CamsFrame = {
-    renderTimeline: (timeline) => (
+    renderGrid: () => (
       <CamsGrid
         camsId={resolved.cams.id}
         focusedCamId={resolved.focusedCamId}
         hostRef={threadRef}
-        timeline={timeline}
       />
     ),
-    composerBanner: null,
     activeColorHex: focusedCam ? CAM_COLOR_STYLES[focusedCam.color].swatchHex : null,
   };
 

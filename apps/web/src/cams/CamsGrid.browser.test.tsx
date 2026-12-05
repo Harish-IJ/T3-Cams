@@ -24,10 +24,10 @@ vi.mock("@tanstack/react-router", async (importOriginal) => ({
 }));
 
 vi.mock("../components/ChatView", () => ({
-  default: (props: { threadId: string; composerVisibility?: string }) => (
+  default: (props: { threadId: string; hideComposer?: boolean }) => (
     <div
       data-testid={`stub-chat-${props.threadId}`}
-      data-composer-visibility={props.composerVisibility ?? "always"}
+      data-hide-composer={String(props.hideComposer ?? false)}
     >
       <span>ChatView:{props.threadId}</span>
       <button type="button">Inner action {props.threadId}</button>
@@ -117,7 +117,7 @@ describe("CamsGrid", () => {
 
     const container = makeSizedContainer(1200);
     await using screen = await render(
-      <CamsGrid camsId={camsId} focusedCamId={camA} hostRef={refA} timeline={null} />,
+      <CamsGrid camsId={camsId} focusedCamId={camA} hostRef={refA} />,
       { container },
     );
 
@@ -128,17 +128,15 @@ describe("CamsGrid", () => {
 
     const chatA = cellA?.querySelector('[data-testid="stub-chat-thread-A"]');
     const chatB = cellB?.querySelector('[data-testid="stub-chat-thread-B"]');
-    expect(chatA?.getAttribute("data-composer-visibility")).toBe("never");
-    expect(chatB?.getAttribute("data-composer-visibility")).toBe("never");
+    expect(chatA?.getAttribute("data-hide-composer")).toBe("true");
+    expect(chatB?.getAttribute("data-hide-composer")).toBe("true");
 
     const scrollA = cellA!.querySelector<HTMLDivElement>('[data-testid="stub-scroll-thread-A"]')!;
     const scrollB = cellB!.querySelector<HTMLDivElement>('[data-testid="stub-scroll-thread-B"]')!;
     scrollA.scrollTop = 120;
     scrollB.scrollTop = 180;
 
-    await screen.rerender(
-      <CamsGrid camsId={camsId} focusedCamId={camB} hostRef={refB} timeline={null} />,
-    );
+    await screen.rerender(<CamsGrid camsId={camsId} focusedCamId={camB} hostRef={refB} />);
 
     expect(
       screen.container.querySelector(
@@ -155,13 +153,13 @@ describe("CamsGrid", () => {
     expect(
       screen.container
         .querySelector('[data-testid="stub-chat-thread-A"]')
-        ?.getAttribute("data-composer-visibility"),
-    ).toBe("never");
+        ?.getAttribute("data-hide-composer"),
+    ).toBe("true");
     expect(
       screen.container
         .querySelector('[data-testid="stub-chat-thread-B"]')
-        ?.getAttribute("data-composer-visibility"),
-    ).toBe("never");
+        ?.getAttribute("data-hide-composer"),
+    ).toBe("true");
   });
 
   it("shows active color highlight on the focused cam and updates color via the color picker", async () => {
@@ -172,12 +170,7 @@ describe("CamsGrid", () => {
     store.addCam(camsId, { threadRef: refB, nextTo: camA, side: "right", color: "amber" }, 2_000);
 
     await using screen = await render(
-      <CamsGrid
-        camsId={camsId}
-        focusedCamId={camA}
-        hostRef={refA}
-        timeline={<div>Timeline</div>}
-      />,
+      <CamsGrid camsId={camsId} focusedCamId={camA} hostRef={refA} />,
       { container: makeSizedContainer(1200) },
     );
 
@@ -220,12 +213,7 @@ describe("CamsGrid", () => {
     );
 
     await using screen = await render(
-      <CamsGrid
-        camsId={camsId}
-        focusedCamId={camA}
-        hostRef={refA}
-        timeline={<div>Timeline</div>}
-      />,
+      <CamsGrid camsId={camsId} focusedCamId={camA} hostRef={refA} />,
       { container: makeSizedContainer(1200) },
     );
 
@@ -246,12 +234,7 @@ describe("CamsGrid", () => {
     store.addCam(camsId, { threadRef: refB, nextTo: camA, side: "right" }, 2_000);
 
     await using screen = await render(
-      <CamsGrid
-        camsId={camsId}
-        focusedCamId={camA}
-        hostRef={refA}
-        timeline={<div>Timeline</div>}
-      />,
+      <CamsGrid camsId={camsId} focusedCamId={camA} hostRef={refA} />,
       { container: makeSizedContainer(1200) },
     );
 
@@ -266,12 +249,7 @@ describe("CamsGrid", () => {
     store.addCam(camsId, { threadRef: null, nextTo: camA, side: "right" }, 2_000);
 
     await using screen = await render(
-      <CamsGrid
-        camsId={camsId}
-        focusedCamId={camA}
-        hostRef={refA}
-        timeline={<div>Timeline</div>}
-      />,
+      <CamsGrid camsId={camsId} focusedCamId={camA} hostRef={refA} />,
       { container: makeSizedContainer(1200) },
     );
 
@@ -300,12 +278,7 @@ describe("CamsGrid", () => {
     }
 
     await using screen = await render(
-      <CamsGrid
-        camsId={camsId}
-        focusedCamId={camA}
-        hostRef={refA}
-        timeline={<div data-testid="focused-timeline">Timeline</div>}
-      />,
+      <CamsGrid camsId={camsId} focusedCamId={camA} hostRef={refA} />,
       { container: makeSizedContainer(1000) },
     );
 
@@ -328,12 +301,7 @@ describe("CamsGrid", () => {
     );
 
     await using screen = await render(
-      <CamsGrid
-        camsId={camsId}
-        focusedCamId={camA}
-        hostRef={refA}
-        timeline={<div>Timeline</div>}
-      />,
+      <CamsGrid camsId={camsId} focusedCamId={camA} hostRef={refA} />,
       { container: makeSizedContainer(1000) },
     );
 
@@ -352,14 +320,7 @@ describe("CamsGrid", () => {
       search: { cams: camsId },
     });
 
-    await screen.rerender(
-      <CamsGrid
-        camsId={camsId}
-        focusedCamId={camB}
-        hostRef={refB}
-        timeline={<div>Timeline</div>}
-      />,
-    );
+    await screen.rerender(<CamsGrid camsId={camsId} focusedCamId={camB} hostRef={refB} />);
 
     await vi.waitFor(() => {
       const cells = screen.container.querySelectorAll("[data-cam-cell]");
@@ -394,12 +355,7 @@ describe("CamsGrid", () => {
     );
 
     await using screen = await render(
-      <CamsGrid
-        camsId={camsId}
-        focusedCamId={camA}
-        hostRef={refA}
-        timeline={<div data-testid="focused-timeline">Timeline</div>}
-      />,
+      <CamsGrid camsId={camsId} focusedCamId={camA} hostRef={refA} />,
       { container: makeSizedContainer(500) },
     );
 
@@ -415,7 +371,7 @@ describe("CamsGrid", () => {
     await vi.waitFor(() => {
       expect(screen.container.querySelector(`[data-empty-cam="${emptyCamId}"]`)).not.toBeNull();
     });
-    expect(screen.container.querySelector('[data-testid="focused-timeline"]')).toBeNull();
+    expect(screen.container.querySelector('[data-testid="stub-chat-thread-A"]')).toBeNull();
   });
 
   it("rearranges cams via header drag onto a cell zone and outer grid edge", async () => {
@@ -434,7 +390,7 @@ describe("CamsGrid", () => {
     );
 
     await using screen = await render(
-      <CamsGrid camsId={camsId} focusedCamId={camA} hostRef={refA} timeline={null} />,
+      <CamsGrid camsId={camsId} focusedCamId={camA} hostRef={refA} />,
       { container: makeSizedContainer(1200) },
     );
 

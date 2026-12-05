@@ -210,4 +210,40 @@ describe("camsMenu.logic", () => {
     ).toEqual([]);
     expect(camsSidebarRows(state, allActiveKeys).map((c) => c.id)).toEqual([camsId]);
   });
+
+  it("keeps a 2-cam Cams in active/working when its first cam is settled or snoozed", () => {
+    const threadA = ref("thread-a");
+    const threadB = ref("thread-b");
+    const store = useCamsStore.getState();
+    const { camsId, camId } = store.createCams(threadA, "Pair", 1_000);
+    store.addCam(camsId, { threadRef: threadB, nextTo: camId, side: "right" }, 2_000);
+    const state = useCamsStore.getState();
+
+    // First cam is settled, second cam is active -> Cams stays in Active, not Settled.
+    const activeKeys = new Set([scopedThreadKey(threadB)]);
+    const settledKeys = new Set([scopedThreadKey(threadA)]);
+    const activeRows = camsSidebarRows(state, activeKeys, {
+      skipAnchorThreadKeys: settledKeys,
+    });
+    expect(activeRows.map((c) => c.id)).toEqual([camsId]);
+
+    const activeIds = new Set(activeRows.map((c) => c.id));
+    expect(camsSidebarRows(state, settledKeys, { excludeIds: activeIds })).toEqual([]);
+    expect(camsCoveredThreadKeys(activeRows).has(scopedThreadKey(threadA))).toBe(true);
+    expect(camsCoveredThreadKeys(activeRows).has(scopedThreadKey(threadB))).toBe(true);
+
+    // First cam is settled, second cam is working -> Cams appears in Working shelf.
+    const workingKeys = new Set([scopedThreadKey(threadB)]);
+    const statusByKey = new Map<string, SidebarThreadStatus>([
+      [scopedThreadKey(threadA), "ready"],
+      [scopedThreadKey(threadB), "working"],
+    ]);
+    expect(
+      workingShelfCams(
+        state,
+        workingKeys,
+        (threadRef) => statusByKey.get(scopedThreadKey(threadRef)) ?? null,
+      ).map((c) => c.id),
+    ).toEqual([camsId]);
+  });
 });

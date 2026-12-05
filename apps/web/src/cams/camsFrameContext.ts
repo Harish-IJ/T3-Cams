@@ -1,8 +1,7 @@
 import { createContext, type ReactNode } from "react";
 
 export interface CamsFrame {
-  readonly renderTimeline: (timeline: ReactNode) => ReactNode;
-  readonly composerBanner: ReactNode;
+  readonly renderGrid: () => ReactNode;
   readonly activeColorHex: string | null;
 }
 
