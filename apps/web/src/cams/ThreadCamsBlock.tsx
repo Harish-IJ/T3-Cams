@@ -1,0 +1,60 @@
+import { scopedThreadKey } from "@t3tools/client-runtime/environment";
+import type { ScopedThreadRef } from "@t3tools/contracts";
+import { useGT } from "gt-react";
+import { LayoutGridIcon } from "lucide-react";
+import { useId } from "react";
+
+import { ThreadDetailsControl } from "../components/chat/ThreadDetailsControl";
+import { ThreadDetailsSection } from "../components/chat/ThreadDetailsSection";
+import {
+  THREAD_DETAILS_PANEL_ICON_CLASS,
+  THREAD_DETAILS_PANEL_LABEL_CLASS,
+} from "../components/chat/threadDetailsPanelStyles";
+import { useOpenCam } from "./camsRoute";
+import { camsForThread, useCamsStore } from "./camsStore";
+import { listCams } from "./camsTree";
+
+export interface ThreadCamsBlockProps {
+  readonly threadRef: ScopedThreadRef;
+}
+
+export function ThreadCamsBlock({ threadRef }: ThreadCamsBlockProps) {
+  const gt = useGT();
+  const headingId = useId();
+  const openCam = useOpenCam();
+  const cams = useCamsStore((state) => state.cams);
+  const order = useCamsStore((state) => state.order);
+
+  const matching = camsForThread({ cams, order }, scopedThreadKey(threadRef));
+  if (matching.length === 0) {
+    return null;
+  }
+
+  return (
+    <ThreadDetailsSection headingId={headingId} title={gt`Cams`}>
+      <div className="flex flex-col gap-0.5">
+        {matching.map((entry) => {
+          const count = listCams(entry.root).length;
+          const countLabel = count === 1 ? gt`1 cam` : gt`${{ count }} cams`;
+          return (
+            <ThreadDetailsControl
+              key={entry.id}
+              size="xs"
+              variant="ghost"
+              part="row"
+              panel
+              data-thread-cams-link={entry.id}
+              onClick={() => openCam(entry.id)}
+            >
+              <LayoutGridIcon className={THREAD_DETAILS_PANEL_ICON_CLASS} aria-hidden />
+              <span className={THREAD_DETAILS_PANEL_LABEL_CLASS}>{entry.name}</span>
+              <span className="ml-auto shrink-0 text-2xs text-muted-foreground tabular-nums">
+                {countLabel}
+              </span>
+            </ThreadDetailsControl>
+          );
+        })}
+      </div>
+    </ThreadDetailsSection>
+  );
+}
