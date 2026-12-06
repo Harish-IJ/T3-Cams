@@ -184,6 +184,92 @@ function isThreadRestoredInLiveShell(threadKey: string): boolean {
   return shell !== null && shell.archivedAt === null && shell.deletedAt == null;
 }
 
+function isThreadCurrentlyRemovable(threadKey: string): boolean {
+  const ref = parseScopedThreadKey(threadKey);
+  if (ref === null) return false;
+  const shell = appAtomRegistry.get(environmentThreadShells.quietThreadShellAtom(ref));
+  if (shell !== null) {
+    return shell.archivedAt !== null || shell.deletedAt != null;
+  }
+  return appAtomRegistry.get(threadRemovedInShellAtom(threadKey));
+}
+
+export async function executeCoordinatedCamPrune(input: {
+  readonly removableKeys: ReadonlyArray<string>;
+  readonly openCamsId: string | null;
+  readonly routeThreadRef: ScopedThreadRef | null;
+  readonly isCancelled: () => boolean;
+  readonly isRestoredInLiveShell: (threadKey: string) => boolean;
+  readonly isCurrentlyRemovable: (threadKey: string) => boolean;
+  readonly getCams: (camsId: string) => Cams | undefined;
+  readonly navigateTo: (threadRef: ScopedThreadRef, camsId: string | null) => Promise<void> | void;
+  readonly removeThreadEverywhere: (threadKey: string, now: number) => void;
+  readonly now?: () => number;
+}): Promise<void> {
+  const pendingKeys = new Set(
+    input.removableKeys.filter((key) => !input.isRestoredInLiveShell(key)),
+  );
+  if (pendingKeys.size === 0) return;
+
+  let currentRouteRef = input.routeThreadRef;
+  if (input.openCamsId !== null) {
+    const initialOpenCams = input.getCams(input.openCamsId);
+    const maxHops = initialOpenCams ? listCams(initialOpenCams.root).length : 0;
+    for (let hop = 0; hop < maxHops; hop++) {
+      if (input.isCancelled()) return;
+      for (const key of pendingKeys) {
+        if (input.isRestoredInLiveShell(key)) {
+          pendingKeys.delete(key);
+        }
+      }
+      if (pendingKeys.size === 0) break;
+      const openCams = input.getCams(input.openCamsId);
+      if (!openCams) break;
+      for (const cam of listCams(openCams.root)) {
+        if (cam.threadRef === null) continue;
+        const key = scopedThreadKey(cam.threadRef);
+        if (input.isCurrentlyRemovable(key) && !input.isRestoredInLiveShell(key)) {
+          pendingKeys.add(key);
+        }
+      }
+      const nextRef = nextFocusedThreadAfterPrune({
+        openCams,
+        routeThreadKey: currentRouteRef !== null ? scopedThreadKey(currentRouteRef) : null,
+        prunedThreadKeys: pendingKeys,
+      });
+      if (nextRef === null) break;
+
+      // Navigate to the surviving cam first so CamsFrameProvider never strips ?cams mid-prune.
+      await Promise.resolve(input.navigateTo(nextRef, input.openCamsId));
+      if (input.isCancelled()) return;
+
+      const nextKey = scopedThreadKey(nextRef);
+      currentRouteRef = nextRef;
+      if (input.isCurrentlyRemovable(nextKey) && !input.isRestoredInLiveShell(nextKey)) {
+        pendingKeys.add(nextKey);
+        continue;
+      }
+      break;
+    }
+  }
+
+  if (input.isCancelled()) return;
+  const timestamp = (input.now ?? Date.now)();
+  for (const key of pendingKeys) {
+    if (input.isRestoredInLiveShell(key)) continue;
+    input.removeThreadEverywhere(key, timestamp);
+  }
+
+  if (
+    !input.isCancelled() &&
+    input.openCamsId !== null &&
+    currentRouteRef !== null &&
+    input.getCams(input.openCamsId) === undefined
+  ) {
+    await Promise.resolve(input.navigateTo(currentRouteRef, null));
+  }
+}
+
 function ActiveCamsMaintenance() {
   const liveEnvironmentIds = useAtomValue(liveShellEnvironmentIdsAtom);
   const camsById = useCamsStore((state) => state.cams);
@@ -220,53 +306,26 @@ function ActiveCamsMaintenance() {
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- coordinates batched thread pruning and surviving-cam navigation, cancelling stale work if removal evidence changes
   useEffect(() => {
     if (removableKeys.size === 0) return;
-    const keys = [...removableKeys].filter((key) => !isThreadRestoredInLiveShell(key));
-    if (keys.length === 0) return;
 
     let cancelled = false;
-    const pruneStillRemovable = () => {
-      if (cancelled) return;
-      const now = Date.now();
-      const store = useCamsStore.getState();
-      for (const key of keys) {
-        if (isThreadRestoredInLiveShell(key)) continue;
-        store.removeThreadEverywhere(key, now);
-      }
-    };
+    const activeOpenCamsId = isCamsViewportSupported() ? openCamsId : null;
+    void executeCoordinatedCamPrune({
+      removableKeys: [...removableKeys],
+      openCamsId: activeOpenCamsId,
+      routeThreadRef,
+      isCancelled: () => cancelled,
+      isRestoredInLiveShell: isThreadRestoredInLiveShell,
+      isCurrentlyRemovable: isThreadCurrentlyRemovable,
+      getCams: (camsId) => useCamsStore.getState().cams[camsId],
+      navigateTo: (targetRef, targetCamsId) =>
+        Promise.resolve(
+          navigate({ ...camThreadLink(targetRef, targetCamsId), replace: true }),
+        ).then(() => undefined),
+      removeThreadEverywhere: (threadKey, now) => {
+        useCamsStore.getState().removeThreadEverywhere(threadKey, now);
+      },
+    }).catch(() => {});
 
-    const camsSupported = isCamsViewportSupported();
-    const activeOpenCamsId = camsSupported ? openCamsId : null;
-    const prunedSet = new Set(keys);
-    const nextFocusedRef =
-      activeOpenCamsId !== null
-        ? nextFocusedThreadAfterPrune({
-            openCams: useCamsStore.getState().cams[activeOpenCamsId],
-            routeThreadKey: routeThreadRef !== null ? scopedThreadKey(routeThreadRef) : null,
-            prunedThreadKeys: prunedSet,
-          })
-        : null;
-
-    if (activeOpenCamsId !== null && nextFocusedRef !== null) {
-      // Navigate to the surviving cam first so CamsFrameProvider never strips ?cams mid-prune.
-      void Promise.resolve(
-        navigate({ ...camThreadLink(nextFocusedRef, activeOpenCamsId), replace: true }),
-      )
-        .then(pruneStillRemovable)
-        .catch(() => {});
-      return () => {
-        cancelled = true;
-      };
-    }
-
-    pruneStillRemovable();
-
-    if (
-      activeOpenCamsId !== null &&
-      routeThreadRef !== null &&
-      !Object.hasOwn(useCamsStore.getState().cams, activeOpenCamsId)
-    ) {
-      void navigate({ ...camThreadLink(routeThreadRef, null), replace: true });
-    }
     return () => {
       cancelled = true;
     };

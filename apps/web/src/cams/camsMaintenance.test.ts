@@ -2,8 +2,12 @@ import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environ
 import { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { nextFocusedThreadAfterPrune, threadsToPrune } from "./CamsMaintenance";
-import type { Cams } from "./camsStore";
+import {
+  executeCoordinatedCamPrune,
+  nextFocusedThreadAfterPrune,
+  threadsToPrune,
+} from "./CamsMaintenance";
+import { type Cams, useCamsStore } from "./camsStore";
 import { newCamLeaf, splitCam } from "./camsTree";
 
 const ENV_ID = EnvironmentId.make("env-1");
@@ -199,5 +203,180 @@ describe("nextFocusedThreadAfterPrune", () => {
         prunedThreadKeys: new Set([scopedThreadKey(refA)]),
       }),
     ).toBeNull();
+  });
+});
+
+describe("executeCoordinatedCamPrune", () => {
+  it("revalidates an in-flight navigation destination that becomes removable and lands on a surviving cam", async () => {
+    useCamsStore.setState({ cams: {}, order: [] });
+    const refA = makeRef("thread-a");
+    const refB = makeRef("thread-b");
+    const refC = makeRef("thread-c");
+    const keyA = scopedThreadKey(refA);
+    const keyB = scopedThreadKey(refB);
+
+    const store = useCamsStore.getState();
+    const { camsId, camId: camA } = store.createCams(refA, "Cams 1", 1_000);
+    const { camId: camB } = store.addCam(
+      camsId,
+      { threadRef: refB, nextTo: camA, side: "right" },
+      2_000,
+    )!;
+    store.addCam(camsId, { threadRef: refC, nextTo: camB, side: "right" }, 3_000);
+
+    const removableNow = new Set<string>([keyA]);
+    const navigations: Array<{ threadId: string; camsId: string | null }> = [];
+    let resolveFirstNav!: () => void;
+    let firstNavStarted = false;
+
+    const prunePromise = executeCoordinatedCamPrune({
+      removableKeys: [keyA],
+      openCamsId: camsId,
+      routeThreadRef: refA,
+      isCancelled: () => false,
+      isRestoredInLiveShell: () => false,
+      isCurrentlyRemovable: (key) => removableNow.has(key),
+      getCams: (id) => useCamsStore.getState().cams[id],
+      navigateTo: (targetRef, targetCamsId) => {
+        navigations.push({ threadId: targetRef.threadId, camsId: targetCamsId });
+        if (!firstNavStarted) {
+          firstNavStarted = true;
+          return new Promise<void>((resolve) => {
+            resolveFirstNav = resolve;
+          });
+        }
+        return Promise.resolve();
+      },
+      removeThreadEverywhere: (key, now) => {
+        useCamsStore.getState().removeThreadEverywhere(key, now);
+      },
+      now: () => 5_000,
+    });
+
+    // First navigation targets thread-b; while it is in flight, thread-b also becomes removable.
+    expect(navigations).toEqual([{ threadId: "thread-b", camsId }]);
+    removableNow.add(keyB);
+    resolveFirstNav();
+
+    await prunePromise;
+
+    // Revalidation discovers thread-b became removable and navigates to surviving thread-c before pruning.
+    expect(navigations).toEqual([
+      { threadId: "thread-b", camsId },
+      { threadId: "thread-c", camsId },
+    ]);
+    const survivingCams = useCamsStore.getState().cams[camsId];
+    expect(survivingCams).toBeDefined();
+    // Both thread-a and thread-b are pruned while thread-c remains intact in the open Cams.
+    expect(survivingCams!.root.kind).toBe("cam");
+    if (survivingCams!.root.kind === "cam") {
+      expect(survivingCams!.root.threadRef).toEqual(refC);
+    }
+  });
+
+  it("strips ?cams when every remaining cam becomes removable while navigation is pending", async () => {
+    useCamsStore.setState({ cams: {}, order: [] });
+    const refA = makeRef("thread-a");
+    const refB = makeRef("thread-b");
+    const keyA = scopedThreadKey(refA);
+    const keyB = scopedThreadKey(refB);
+
+    const store = useCamsStore.getState();
+    const { camsId, camId: camA } = store.createCams(refA, "Cams 1", 1_000);
+    store.addCam(camsId, { threadRef: refB, nextTo: camA, side: "right" }, 2_000);
+
+    const removableNow = new Set<string>([keyA]);
+    const navigations: Array<{ threadId: string; camsId: string | null }> = [];
+
+    await executeCoordinatedCamPrune({
+      removableKeys: [keyA],
+      openCamsId: camsId,
+      routeThreadRef: refA,
+      isCancelled: () => false,
+      isRestoredInLiveShell: () => false,
+      isCurrentlyRemovable: (key) => removableNow.has(key),
+      getCams: (id) => useCamsStore.getState().cams[id],
+      navigateTo: (targetRef, targetCamsId) => {
+        navigations.push({ threadId: targetRef.threadId, camsId: targetCamsId });
+        removableNow.add(keyB);
+        return Promise.resolve();
+      },
+      removeThreadEverywhere: (key, now) => {
+        useCamsStore.getState().removeThreadEverywhere(key, now);
+      },
+      now: () => 5_000,
+    });
+
+    expect(useCamsStore.getState().cams[camsId]).toBeUndefined();
+    expect(navigations).toEqual([
+      { threadId: "thread-b", camsId },
+      { threadId: "thread-b", camsId: null },
+    ]);
+  });
+
+  it("skips pruning a thread that is restored in a live shell while navigation is in flight", async () => {
+    useCamsStore.setState({ cams: {}, order: [] });
+    const refA = makeRef("thread-a");
+    const refB = makeRef("thread-b");
+    const keyA = scopedThreadKey(refA);
+
+    const store = useCamsStore.getState();
+    const { camsId, camId: camA } = store.createCams(refA, "Cams 1", 1_000);
+    store.addCam(camsId, { threadRef: refB, nextTo: camA, side: "right" }, 2_000);
+
+    let restoredA = false;
+    const removed: Array<string> = [];
+
+    await executeCoordinatedCamPrune({
+      removableKeys: [keyA],
+      openCamsId: camsId,
+      routeThreadRef: refA,
+      isCancelled: () => false,
+      isRestoredInLiveShell: (key) => key === keyA && restoredA,
+      isCurrentlyRemovable: () => false,
+      getCams: (id) => useCamsStore.getState().cams[id],
+      navigateTo: () => {
+        restoredA = true;
+        return Promise.resolve();
+      },
+      removeThreadEverywhere: (key) => {
+        removed.push(key);
+      },
+    });
+
+    expect(removed).toEqual([]);
+  });
+
+  it("aborts without pruning if cancelled while navigation is pending", async () => {
+    useCamsStore.setState({ cams: {}, order: [] });
+    const refA = makeRef("thread-a");
+    const refB = makeRef("thread-b");
+    const keyA = scopedThreadKey(refA);
+
+    const store = useCamsStore.getState();
+    const { camsId, camId: camA } = store.createCams(refA, "Cams 1", 1_000);
+    store.addCam(camsId, { threadRef: refB, nextTo: camA, side: "right" }, 2_000);
+
+    let cancelled = false;
+    const removed: Array<string> = [];
+
+    await executeCoordinatedCamPrune({
+      removableKeys: [keyA],
+      openCamsId: camsId,
+      routeThreadRef: refA,
+      isCancelled: () => cancelled,
+      isRestoredInLiveShell: () => false,
+      isCurrentlyRemovable: () => false,
+      getCams: (id) => useCamsStore.getState().cams[id],
+      navigateTo: () => {
+        cancelled = true;
+        return Promise.resolve();
+      },
+      removeThreadEverywhere: (key) => {
+        removed.push(key);
+      },
+    });
+
+    expect(removed).toEqual([]);
   });
 });

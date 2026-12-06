@@ -155,6 +155,10 @@ import {
 import { BackgroundThreadContext } from "./chat/backgroundThread";
 import { WorkspaceMutationIdContext } from "./chat/ChatMarkdownMedia";
 import { CamsFrameContext } from "../cams/camsFrameContext";
+import {
+  enqueuePendingCamComposerAction,
+  takePendingCamComposerActions,
+} from "../cams/pendingCamComposerActions";
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import {
   assistantCitationFromLocation,
@@ -820,43 +824,6 @@ export default function ChatView(props: ChatViewProps) {
     }
     return accepted;
   });
-  type PendingCamComposerAction =
-    | {
-        readonly id: number;
-        readonly kind: "cite";
-        readonly citation: AssistantCitation;
-        readonly sourceAnchor: AssistantCitationSourceAnchor;
-      }
-    | {
-        readonly id: number;
-        readonly kind: "reply";
-        readonly response: ResponseContextRecord;
-      };
-  const pendingCamComposerActionIdRef = useRef(0);
-  const pendingCamComposerActionsRef = useRef<Map<string, Array<PendingCamComposerAction>>>(
-    new Map(),
-  );
-  const enqueueCamComposerAction = (
-    targetThreadKey: string,
-    action: PendingCamComposerAction,
-    navigation?: Promise<void>,
-  ) => {
-    const queue = pendingCamComposerActionsRef.current.get(targetThreadKey) ?? [];
-    queue.push(action);
-    pendingCamComposerActionsRef.current.set(targetThreadKey, queue);
-    if (navigation !== undefined) {
-      void navigation.catch(() => {
-        const existing = pendingCamComposerActionsRef.current.get(targetThreadKey);
-        if (!existing) return;
-        const remaining = existing.filter((entry) => entry.id !== action.id);
-        if (remaining.length === 0) {
-          pendingCamComposerActionsRef.current.delete(targetThreadKey);
-        } else {
-          pendingCamComposerActionsRef.current.set(targetThreadKey, remaining);
-        }
-      });
-    }
-  };
   const citeFromCamStable = useStableCallback(
     (
       sourceThreadRef: ScopedThreadRef,
@@ -868,17 +835,15 @@ export default function ChatView(props: ChatViewProps) {
       if (targetThreadKey === routeThreadKey) {
         return citeAssistantTextStable(citation, sourceAnchor);
       }
-      enqueueCamComposerAction(
+      return enqueuePendingCamComposerAction(
         targetThreadKey,
         {
-          id: ++pendingCamComposerActionIdRef.current,
           kind: "cite",
           citation,
           sourceAnchor,
         },
         navigation,
       );
-      return true;
     },
   );
   const replyFromCamStable = useStableCallback(
@@ -891,25 +856,25 @@ export default function ChatView(props: ChatViewProps) {
       if (targetThreadKey === routeThreadKey) {
         return replyToResponseStable(response);
       }
-      enqueueCamComposerAction(
+      return enqueuePendingCamComposerAction(
         targetThreadKey,
         {
-          id: ++pendingCamComposerActionIdRef.current,
           kind: "reply",
           response,
         },
         navigation,
       );
-      return true;
     },
   );
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- flushes queued citations or replies once the shared composer focuses their source cam thread
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- flushes queued citations or replies once the host composer focuses their source cam thread
   useEffect(() => {
-    const actions = pendingCamComposerActionsRef.current.get(routeThreadKey);
-    if (!actions || actions.length === 0) {
+    if (embedded || hideComposer) {
       return;
     }
-    pendingCamComposerActionsRef.current.delete(routeThreadKey);
+    const actions = takePendingCamComposerActions(routeThreadKey);
+    if (actions.length === 0) {
+      return;
+    }
     for (const action of actions) {
       if (action.kind === "cite") {
         citeAssistantTextStable(action.citation, action.sourceAnchor);
@@ -917,7 +882,7 @@ export default function ChatView(props: ChatViewProps) {
         replyToResponseStable(action.response);
       }
     }
-  }, [citeAssistantTextStable, replyToResponseStable, routeThreadKey]);
+  }, [citeAssistantTextStable, embedded, hideComposer, replyToResponseStable, routeThreadKey]);
   const [isWorkspaceFileDragActive, setIsWorkspaceFileDragActive] = useState(false);
   const [optimisticBlobPreviews] = useState(createOptimisticBlobPreviews);
   const [heldOptimisticUserMessages, setHeldOptimisticUserMessages] = useState(() =>
