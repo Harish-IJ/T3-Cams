@@ -4,13 +4,14 @@ import type { EnvironmentId, ScopedThreadRef } from "@t3tools/contracts";
 import { useNavigate } from "@tanstack/react-router";
 import * as Option from "effect/Option";
 import { Atom } from "effect/reactivity";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 
 import { useStableCallback } from "../hooks/useStableCallback";
 import { useThreadRouteRef } from "../hooks/useThreadRouteTarget";
+import { appAtomRegistry } from "../rpc/atomRegistry";
 import { useQuietThreadShell } from "../state/entities";
 import { environmentShell, liveShellEnvironmentIdsAtom } from "../state/shell";
-import { useEnvironmentThread } from "../state/threads";
+import { environmentThreadShells, useEnvironmentThread } from "../state/threads";
 import { camThreadLink, useOpenCamsId } from "./camsRoute";
 import { type Cams, useCamsStore } from "./camsStore";
 import { listCams } from "./camsTree";
@@ -129,40 +130,58 @@ function CamThreadPruneWatcher({
   threadKey,
   threadRef,
   isLive,
-  onPruneThread,
+  onRemovableChange,
 }: {
   readonly threadKey: string;
   readonly threadRef: ScopedThreadRef;
   readonly isLive: boolean;
-  readonly onPruneThread: (threadKey: string) => void;
+  readonly onRemovableChange: (threadKey: string, removable: boolean) => void;
 }) {
   // Unfiltered point read: tag-hidden threads still resolve here so they are never mistaken for deleted.
   const shell = useQuietThreadShell(threadRef);
   const removedInShell = useAtomValue(threadRemovedInShellAtom(threadKey));
   const [confirmedAlive, setConfirmedAlive] = useState(false);
+  const [confirmedRemoved, setConfirmedRemoved] = useState(false);
 
-  if (confirmedAlive && (shell !== null || removedInShell)) {
+  if (confirmedAlive && (!isLive || shell !== null || removedInShell)) {
     setConfirmedAlive(false);
+  }
+  if (
+    confirmedRemoved &&
+    (!isLive || (shell !== null && shell.archivedAt === null && shell.deletedAt == null))
+  ) {
+    setConfirmedRemoved(false);
   }
 
   const shouldPruneDirect =
     isLive &&
     (shell !== null ? shell.archivedAt !== null || shell.deletedAt != null : removedInShell);
+  const removable = shouldPruneDirect || (isLive && shell === null && confirmedRemoved);
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- prunes a cam thread immediately when its shell marks it archived/deleted or stream removes it
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reports live per-thread removability to the coordinated batch pruner
   useEffect(() => {
-    if (!shouldPruneDirect) return;
-    onPruneThread(threadKey);
-  }, [onPruneThread, shouldPruneDirect, threadKey]);
+    onRemovableChange(threadKey, removable);
+    return () => {
+      onRemovableChange(threadKey, false);
+    };
+  }, [onRemovableChange, removable, threadKey]);
 
-  const shouldProbeAbsent = isLive && shell === null && !removedInShell && !confirmedAlive;
+  const shouldProbeAbsent =
+    isLive && shell === null && !removedInShell && !confirmedAlive && !confirmedRemoved;
   return shouldProbeAbsent ? (
     <AbsentCamThreadProbe
       threadRef={threadRef}
-      onConfirmedRemoved={() => onPruneThread(threadKey)}
+      onConfirmedRemoved={() => setConfirmedRemoved(true)}
       onConfirmedAlive={() => setConfirmedAlive(true)}
     />
   ) : null;
+}
+
+function isThreadRestoredInLiveShell(threadKey: string): boolean {
+  const ref = parseScopedThreadKey(threadKey);
+  if (ref === null) return false;
+  const shell = appAtomRegistry.get(environmentThreadShells.quietThreadShellAtom(ref));
+  return shell !== null && shell.archivedAt === null && shell.deletedAt == null;
 }
 
 function ActiveCamsMaintenance() {
@@ -171,6 +190,7 @@ function ActiveCamsMaintenance() {
   const openCamsId = useOpenCamsId();
   const routeThreadRef = useThreadRouteRef();
   const navigate = useNavigate();
+  const [removableKeys, setRemovableKeys] = useState<ReadonlySet<string>>(() => new Set());
 
   const uniqueThreads = new Map<string, ScopedThreadRef>();
   for (const entry of Object.values(camsById)) {
@@ -183,30 +203,46 @@ function ActiveCamsMaintenance() {
     }
   }
 
-  const mountedRef = useRef(true);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- guards async post-navigation prune callbacks against unmounted maintenance
-  useEffect(() => {
-    mountedRef.current = true;
-    return () => {
-      mountedRef.current = false;
-    };
-  }, []);
+  const handleRemovableChange = useStableCallback((threadKey: string, removable: boolean) => {
+    setRemovableKeys((current) => {
+      const has = current.has(threadKey);
+      if (has === removable) return current;
+      const next = new Set(current);
+      if (removable) {
+        next.add(threadKey);
+      } else {
+        next.delete(threadKey);
+      }
+      return next;
+    });
+  });
 
-  const pruneThreadKey = useStableCallback((threadKey: string) => {
-    const store = useCamsStore.getState();
-    const pruneNow = () => {
-      if (!mountedRef.current) return;
-      useCamsStore.getState().removeThreadEverywhere(threadKey, Date.now());
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- coordinates batched thread pruning and surviving-cam navigation, cancelling stale work if removal evidence changes
+  useEffect(() => {
+    if (removableKeys.size === 0) return;
+    const keys = [...removableKeys].filter((key) => !isThreadRestoredInLiveShell(key));
+    if (keys.length === 0) return;
+
+    let cancelled = false;
+    const pruneStillRemovable = () => {
+      if (cancelled) return;
+      const now = Date.now();
+      const store = useCamsStore.getState();
+      for (const key of keys) {
+        if (isThreadRestoredInLiveShell(key)) continue;
+        store.removeThreadEverywhere(key, now);
+      }
     };
 
     const camsSupported = isCamsViewportSupported();
     const activeOpenCamsId = camsSupported ? openCamsId : null;
+    const prunedSet = new Set(keys);
     const nextFocusedRef =
       activeOpenCamsId !== null
         ? nextFocusedThreadAfterPrune({
-            openCams: store.cams[activeOpenCamsId],
+            openCams: useCamsStore.getState().cams[activeOpenCamsId],
             routeThreadKey: routeThreadRef !== null ? scopedThreadKey(routeThreadRef) : null,
-            prunedThreadKeys: new Set([threadKey]),
+            prunedThreadKeys: prunedSet,
           })
         : null;
 
@@ -215,12 +251,14 @@ function ActiveCamsMaintenance() {
       void Promise.resolve(
         navigate({ ...camThreadLink(nextFocusedRef, activeOpenCamsId), replace: true }),
       )
-        .then(pruneNow)
+        .then(pruneStillRemovable)
         .catch(() => {});
-      return;
+      return () => {
+        cancelled = true;
+      };
     }
 
-    pruneNow();
+    pruneStillRemovable();
 
     if (
       activeOpenCamsId !== null &&
@@ -229,7 +267,10 @@ function ActiveCamsMaintenance() {
     ) {
       void navigate({ ...camThreadLink(routeThreadRef, null), replace: true });
     }
-  });
+    return () => {
+      cancelled = true;
+    };
+  }, [navigate, openCamsId, removableKeys, routeThreadRef]);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- dissolves stale inactive single-cam groups on mount and on a 60-second interval
   useEffect(() => {
@@ -251,7 +292,7 @@ function ActiveCamsMaintenance() {
           threadKey={threadKey}
           threadRef={threadRef}
           isLive={liveEnvironmentIds.has(threadRef.environmentId)}
-          onPruneThread={pruneThreadKey}
+          onRemovableChange={handleRemovableChange}
         />
       ))}
     </>

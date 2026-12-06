@@ -820,64 +820,102 @@ export default function ChatView(props: ChatViewProps) {
     }
     return accepted;
   });
-  const pendingCamComposerActionRef = useRef<
+  type PendingCamComposerAction =
     | {
-        readonly targetThreadKey: string;
+        readonly id: number;
         readonly kind: "cite";
         readonly citation: AssistantCitation;
         readonly sourceAnchor: AssistantCitationSourceAnchor;
       }
     | {
-        readonly targetThreadKey: string;
+        readonly id: number;
         readonly kind: "reply";
         readonly response: ResponseContextRecord;
-      }
-    | null
-  >(null);
+      };
+  const pendingCamComposerActionIdRef = useRef(0);
+  const pendingCamComposerActionsRef = useRef<Map<string, Array<PendingCamComposerAction>>>(
+    new Map(),
+  );
+  const enqueueCamComposerAction = (
+    targetThreadKey: string,
+    action: PendingCamComposerAction,
+    navigation?: Promise<void>,
+  ) => {
+    const queue = pendingCamComposerActionsRef.current.get(targetThreadKey) ?? [];
+    queue.push(action);
+    pendingCamComposerActionsRef.current.set(targetThreadKey, queue);
+    if (navigation !== undefined) {
+      void navigation.catch(() => {
+        const existing = pendingCamComposerActionsRef.current.get(targetThreadKey);
+        if (!existing) return;
+        const remaining = existing.filter((entry) => entry.id !== action.id);
+        if (remaining.length === 0) {
+          pendingCamComposerActionsRef.current.delete(targetThreadKey);
+        } else {
+          pendingCamComposerActionsRef.current.set(targetThreadKey, remaining);
+        }
+      });
+    }
+  };
   const citeFromCamStable = useStableCallback(
     (
       sourceThreadRef: ScopedThreadRef,
       citation: AssistantCitation,
       sourceAnchor: AssistantCitationSourceAnchor,
+      navigation?: Promise<void>,
     ) => {
       const targetThreadKey = scopedThreadKey(sourceThreadRef);
       if (targetThreadKey === routeThreadKey) {
         return citeAssistantTextStable(citation, sourceAnchor);
       }
-      pendingCamComposerActionRef.current = {
+      enqueueCamComposerAction(
         targetThreadKey,
-        kind: "cite",
-        citation,
-        sourceAnchor,
-      };
+        {
+          id: ++pendingCamComposerActionIdRef.current,
+          kind: "cite",
+          citation,
+          sourceAnchor,
+        },
+        navigation,
+      );
       return true;
     },
   );
   const replyFromCamStable = useStableCallback(
-    (sourceThreadRef: ScopedThreadRef, response: ResponseContextRecord) => {
+    (
+      sourceThreadRef: ScopedThreadRef,
+      response: ResponseContextRecord,
+      navigation?: Promise<void>,
+    ) => {
       const targetThreadKey = scopedThreadKey(sourceThreadRef);
       if (targetThreadKey === routeThreadKey) {
         return replyToResponseStable(response);
       }
-      pendingCamComposerActionRef.current = {
+      enqueueCamComposerAction(
         targetThreadKey,
-        kind: "reply",
-        response,
-      };
+        {
+          id: ++pendingCamComposerActionIdRef.current,
+          kind: "reply",
+          response,
+        },
+        navigation,
+      );
       return true;
     },
   );
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- flushes a queued citation or reply once the shared composer focuses the source cam thread
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- flushes queued citations or replies once the shared composer focuses their source cam thread
   useEffect(() => {
-    const action = pendingCamComposerActionRef.current;
-    if (action === null || action.targetThreadKey !== routeThreadKey) {
+    const actions = pendingCamComposerActionsRef.current.get(routeThreadKey);
+    if (!actions || actions.length === 0) {
       return;
     }
-    pendingCamComposerActionRef.current = null;
-    if (action.kind === "cite") {
-      citeAssistantTextStable(action.citation, action.sourceAnchor);
-    } else {
-      replyToResponseStable(action.response);
+    pendingCamComposerActionsRef.current.delete(routeThreadKey);
+    for (const action of actions) {
+      if (action.kind === "cite") {
+        citeAssistantTextStable(action.citation, action.sourceAnchor);
+      } else {
+        replyToResponseStable(action.response);
+      }
     }
   }, [citeAssistantTextStable, replyToResponseStable, routeThreadKey]);
   const [isWorkspaceFileDragActive, setIsWorkspaceFileDragActive] = useState(false);

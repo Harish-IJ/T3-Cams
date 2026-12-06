@@ -14,7 +14,7 @@ import {
 import { resolveNewThreadEnvMode, resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import { T, useGT } from "gt-react";
 import { PlusIcon } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useSyncExternalStore } from "react";
 
 import { Button } from "../components/ui/button";
 import { toastManager } from "../components/ui/toast";
@@ -45,6 +45,43 @@ import { listCams } from "./camsTree";
 
 const MAX_RECENT_THREADS = 8;
 const THREAD_SHELL_WAIT_TIMEOUT_MS = 10_000;
+const PROJECT_FILE_READ_TIMEOUT_MS = 2_000;
+
+const pendingCamCreations = new Set<string>();
+const pendingCamCreationListeners = new Set<() => void>();
+
+function pendingCreationKey(camsId: string, camId: string): string {
+  return `${camsId}:${camId}`;
+}
+
+function setCamCreationPending(key: string, pending: boolean): void {
+  const has = pendingCamCreations.has(key);
+  if (has === pending) return;
+  if (pending) {
+    pendingCamCreations.add(key);
+  } else {
+    pendingCamCreations.delete(key);
+  }
+  for (const listener of pendingCamCreationListeners) {
+    listener();
+  }
+}
+
+function subscribePendingCamCreations(listener: () => void): () => void {
+  pendingCamCreationListeners.add(listener);
+  return () => {
+    pendingCamCreationListeners.delete(listener);
+  };
+}
+
+function useCamCreationPending(camsId: string, camId: string): boolean {
+  const key = pendingCreationKey(camsId, camId);
+  return useSyncExternalStore(
+    subscribePendingCamCreations,
+    () => pendingCamCreations.has(key),
+    () => false,
+  );
+}
 
 function isCamStillEmpty(camsId: string, camId: string): boolean {
   const latestCams = useCamsStore.getState().cams[camsId];
@@ -111,7 +148,7 @@ export interface EmptyCamProps {
 
 export function EmptyCam({ camsId, camId, focusedThreadRef }: EmptyCamProps) {
   const gt = useGT();
-  const [creating, setCreating] = useState(false);
+  const creating = useCamCreationPending(camsId, camId);
   const mountedRef = useRef(true);
   const createAbortRef = useRef<AbortController | null>(null);
   const openCam = useOpenCam();
@@ -198,10 +235,23 @@ export function EmptyCam({ camsId, camId, focusedThreadRef }: EmptyCamProps) {
         .includes(targetProject.environmentId)
     ) {
       const cached = peekT3ProjectFile(targetProject.environmentId, targetProject.workspaceRoot);
-      projectFile =
-        cached !== undefined
-          ? cached
-          : await readT3ProjectFile(targetProject.environmentId, targetProject.workspaceRoot);
+      if (cached !== undefined) {
+        projectFile = cached;
+      } else {
+        const readSignal = AbortSignal.any([
+          controller.signal,
+          AbortSignal.timeout(PROJECT_FILE_READ_TIMEOUT_MS),
+        ]);
+        try {
+          projectFile = await readT3ProjectFile(
+            targetProject.environmentId,
+            targetProject.workspaceRoot,
+            readSignal,
+          );
+        } catch {
+          projectFile = null;
+        }
+      }
     }
     if (controller.signal.aborted) return;
 
@@ -317,14 +367,13 @@ export function EmptyCam({ camsId, camId, focusedThreadRef }: EmptyCamProps) {
     createAbortRef.current?.abort();
     const controller = new AbortController();
     createAbortRef.current = controller;
-    setCreating(true);
+    const creationKey = pendingCreationKey(camsId, camId);
+    setCamCreationPending(creationKey, true);
     void runCreateNewThread(controller).finally(() => {
       if (createAbortRef.current === controller) {
         createAbortRef.current = null;
-        if (mountedRef.current) {
-          setCreating(false);
-        }
       }
+      setCamCreationPending(creationKey, false);
     });
   };
 

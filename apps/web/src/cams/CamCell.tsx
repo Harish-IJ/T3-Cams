@@ -94,10 +94,8 @@ export function CamCell({
           citeAssistantText: (citation, sourceAnchor) => {
             const sourceRef = cam.threadRef;
             if (sourceRef === null || !host.citeAssistantText) return false;
-            if (!focused) {
-              void openCam(camsId, cam.id);
-            }
-            return host.citeAssistantText(sourceRef, citation, sourceAnchor);
+            const navigation = focused ? undefined : openCam(camsId, cam.id);
+            return host.citeAssistantText(sourceRef, citation, sourceAnchor, navigation);
           },
         }
       : {}),
@@ -106,10 +104,8 @@ export function CamCell({
           replyToResponse: (response) => {
             const sourceRef = cam.threadRef;
             if (sourceRef === null || !host.replyToResponse) return false;
-            if (!focused) {
-              void openCam(camsId, cam.id);
-            }
-            return host.replyToResponse(sourceRef, response);
+            const navigation = focused ? undefined : openCam(camsId, cam.id);
+            return host.replyToResponse(sourceRef, response, navigation);
           },
         }
       : {}),

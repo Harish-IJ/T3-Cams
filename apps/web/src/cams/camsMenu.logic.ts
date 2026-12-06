@@ -315,7 +315,15 @@ export function partitionSidebarCams(input: {
           settledExcludeIds !== undefined ? { excludeIds: settledExcludeIds } : undefined,
         )
       : [];
-  const settledCams = input.settledShelfExpanded ? allSettledCams : [];
+  const renderedSettledKeys = threadKeysOf(input.renderedSettledThreads);
+  const settledCams =
+    input.settledShelfExpanded && renderedSettledKeys.size > 0
+      ? camsSidebarRows(
+          input.state,
+          renderedSettledKeys,
+          settledExcludeIds !== undefined ? { excludeIds: settledExcludeIds } : undefined,
+        )
+      : [];
 
   // Count ownership covers all shelf groups (even while collapsed), while rendered coverage only
   // hides standalone rows that are actually replaced by a rendered Cams row in the list.

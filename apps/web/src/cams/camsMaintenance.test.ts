@@ -173,6 +173,21 @@ describe("nextFocusedThreadAfterPrune", () => {
     ).toBeNull();
   });
 
+  it("skips every thread in a multi-thread prune batch before selecting the next focused cam", () => {
+    const refA = makeRef("thread-a");
+    const refB = makeRef("thread-b");
+    const refC = makeRef("thread-c");
+    const cams = makeCams("c1", ["thread-a", "thread-b", "thread-c"]);
+
+    expect(
+      nextFocusedThreadAfterPrune({
+        openCams: cams,
+        routeThreadKey: scopedThreadKey(refA),
+        prunedThreadKeys: new Set([scopedThreadKey(refA), scopedThreadKey(refB)]),
+      }),
+    ).toEqual(refC);
+  });
+
   it("returns null when every threaded cam in the open Cams is pruned", () => {
     const refA = makeRef("thread-a");
     const cams = makeCams("c1", ["thread-a", null]);

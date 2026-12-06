@@ -356,5 +356,40 @@ describe("camsMenu.logic", () => {
     expect(collapsedShelves.coveredThreadKeys.has(scopedThreadKey(threadA))).toBe(false);
     // 3 loaded settled threads (A, B in 1 Cams + standalone C) -> delta = 1 - 2 = -1 -> display count 2.
     expect(collapsedShelves.settledShelfCountDelta).toBe(-1);
+
+    // Expanded Settled shelf: only render Cams whose settled threads fall on the rendered page,
+    // while keeping settledShelfCountDelta accurate across all loaded settledThreadKeys.
+    const threadD = ref("d");
+    const { camsId: cams2Id, camId: cam2Id } = store.createCams(threadC, "Cams 2", 3_000);
+    store.addCam(cams2Id, { threadRef: threadD, nextTo: cam2Id, side: "right" }, 4_000);
+    const expandedPagedSettled = partitionSidebarCams({
+      enabled: true,
+      state: useCamsStore.getState(),
+      workingShelfEnabled: false,
+      workingShelfExpanded: true,
+      snoozedShelfExpanded: true,
+      settledShelfExpanded: true,
+      pinnedThreads: [],
+      activeThreads: [],
+      workingThreads: [],
+      snoozedThreads: [],
+      renderedSettledThreads: [shell(threadA), shell(threadB)],
+      pinnedKeys: [],
+      activeKeys: [],
+      snoozedThreadKeys: new Set(),
+      settledThreadKeys: new Set([
+        scopedThreadKey(threadA),
+        scopedThreadKey(threadB),
+        scopedThreadKey(threadC),
+        scopedThreadKey(threadD),
+      ]),
+      projectFolders: null,
+      resolveStatus: () => "ready",
+    });
+    expect(expandedPagedSettled.settledCams.map((c) => c.id)).toEqual([camsId]);
+    expect(expandedPagedSettled.allSettledCams.map((c) => c.id)).toEqual([camsId, cams2Id]);
+    // 4 settled threads grouped into 2 Cams -> delta = 2 - 4 = -2.
+    expect(expandedPagedSettled.settledShelfCountDelta).toBe(-2);
+    expect(expandedPagedSettled.coveredThreadKeys.has(scopedThreadKey(threadC))).toBe(false);
   });
 });

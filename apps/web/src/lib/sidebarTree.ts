@@ -28,10 +28,19 @@ export function installSidebarTree(root: HTMLElement) {
   const ownerRow = (element: HTMLElement) => {
     const row = element.closest<HTMLElement>(ROW);
     if (row) return row;
-    const linked = element.dataset.sidebarActionFor;
+    const linked = element.dataset.sidebarActionFor ?? element.dataset.sidebarToggleFor;
     return linked
       ? root.querySelector<HTMLElement>(`[data-sidebar-row="${CSS.escape(linked)}"]`)
       : null;
+  };
+
+  const toggleButtonForRow = (row: HTMLElement) => {
+    const rowId = row.dataset.sidebarRow;
+    if (!rowId) return null;
+    const toggle = root.querySelector<HTMLElement>(
+      `[data-sidebar-toggle-for="${CSS.escape(rowId)}"]`,
+    );
+    return toggle && isVisibleRow(toggle) ? toggle : null;
   };
 
   const focusRow = (row: HTMLElement) => {
@@ -122,20 +131,24 @@ export function installSidebarTree(root: HTMLElement) {
       case "End":
         target = rows.at(-1);
         break;
-      case "ArrowRight":
-        if (row.getAttribute("aria-expanded") === "false") row.click();
+      case "ArrowRight": {
+        const expander = toggleButtonForRow(row) ?? row;
+        if (expander.getAttribute("aria-expanded") === "false") expander.click();
         else
           target = rows.find(
             (candidate) => candidate.dataset.sidebarParent === row.dataset.sidebarRow,
           );
         break;
-      case "ArrowLeft":
-        if (row.getAttribute("aria-expanded") === "true") row.click();
+      }
+      case "ArrowLeft": {
+        const expander = toggleButtonForRow(row) ?? row;
+        if (expander.getAttribute("aria-expanded") === "true") expander.click();
         else
           target = rows.find(
             (candidate) => candidate.dataset.sidebarRow === row.dataset.sidebarParent,
           );
         break;
+      }
       // Row handlers own Enter, Space, F2 rename, and the context menu.
       default:
         return;

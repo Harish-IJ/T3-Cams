@@ -11,10 +11,12 @@ export interface CamsGridRenderHost {
     sourceThreadRef: ScopedThreadRef,
     citation: AssistantCitation,
     sourceAnchor: AssistantCitationSourceAnchor,
+    navigation?: Promise<void>,
   ) => boolean;
   readonly replyToResponse?: (
     sourceThreadRef: ScopedThreadRef,
     response: ResponseContextRecord,
+    navigation?: Promise<void>,
   ) => boolean;
   readonly composerOverlayHeightPx: number;
 }

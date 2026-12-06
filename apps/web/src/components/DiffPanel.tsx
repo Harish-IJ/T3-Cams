@@ -288,8 +288,26 @@ export default function DiffPanel({
   const panelThreadRef =
     routeThreadRef ??
     (draftThread ? scopeThreadRef(draftThread.environmentId, draftThread.threadId) : null);
-  const fileAccess = useFilesystemReadAccess(activeThread?.environmentId ?? null, messages);
-  const { canReadFiles } = fileAccess;
+  const storedDiffSelection = useDiffPanelStore((state) =>
+    selectThreadDiffPanelSelection(state.byThreadKey, panelThreadRef),
+  );
+  const toolCallSelection = storedDiffSelection.kind === "tool-call" ? storedDiffSelection : null;
+  const toolCallEnvironmentId =
+    toolCallSelection?.environmentId ?? routeThreadRef?.environmentId ?? null;
+  const toolCallThreadRef =
+    toolCallSelection && toolCallEnvironmentId
+      ? scopeThreadRef(toolCallEnvironmentId, toolCallSelection.threadId)
+      : null;
+  const toolCallThreadShell = useQuietThreadShell(toolCallThreadRef);
+  const toolCallProject = useProject(
+    toolCallThreadShell
+      ? {
+          environmentId: toolCallThreadShell.environmentId,
+          projectId: toolCallThreadShell.projectId,
+        }
+      : null,
+  );
+  const toolCallCwd = toolCallThreadShell?.worktreePath ?? toolCallProject?.workspaceRoot;
   const activeProjectId = activeThread?.projectId ?? null;
   const activeProject = useProject(
     activeThread && activeProjectId
@@ -300,12 +318,20 @@ export default function DiffPanel({
       : null,
   );
   const activeCwd = activeThread?.worktreePath ?? activeProject?.workspaceRoot;
-  const serverConfig = useAtomValue(
-    serverEnvironment.configValueAtom(activeThread?.environmentId ?? null),
-  );
-  const onFileContextMenu = useFileContextMenuHandler(activeThread?.environmentId ?? null);
+  const effectiveDiffEnvironmentId = toolCallSelection
+    ? toolCallEnvironmentId
+    : (activeThread?.environmentId ?? null);
+  const effectiveDiffProjectId = toolCallSelection
+    ? (toolCallThreadShell?.projectId ?? null)
+    : activeProjectId;
+  const effectiveDiffCwd = toolCallSelection ? toolCallCwd : activeCwd;
+  const effectiveDiffThreadRef = toolCallSelection ? toolCallThreadRef : panelThreadRef;
+  const fileAccess = useFilesystemReadAccess(effectiveDiffEnvironmentId, messages);
+  const { canReadFiles } = fileAccess;
+  const serverConfig = useAtomValue(serverEnvironment.configValueAtom(effectiveDiffEnvironmentId));
+  const onFileContextMenu = useFileContextMenuHandler(effectiveDiffEnvironmentId);
   const openInPreferredEditor = useOpenInPreferredEditor(
-    activeThread?.environmentId ?? null,
+    effectiveDiffEnvironmentId,
     serverConfig?.availableEditors ?? [],
   );
   const getDiffFileContents = useAtomCommand(reviewEnvironment.diffFileContents);
@@ -320,9 +346,6 @@ export default function DiffPanel({
   const activeRepositoryRoot =
     gitStatusQuery.data?.workingTree.rootPath ??
     (activeThread?.worktreePath ? undefined : activeProject?.repositoryIdentity?.rootPath);
-  const storedDiffSelection = useDiffPanelStore((state) =>
-    selectThreadDiffPanelSelection(state.byThreadKey, panelThreadRef),
-  );
   const threadFolderIsRepo = gitStatusQuery.data?.isRepo ?? true;
   // The checkout the Git scopes read: the thread's folder, or a repository the thread changed.
   // A plain folder has no history of its own, so it starts on the latest one changed.
@@ -394,7 +417,6 @@ export default function DiffPanel({
   const rememberedBaseRef = useDiffPanelStore((state) =>
     selectThreadBranchBaseRef(state, panelThreadRef),
   );
-  const toolCallSelection = diffSelection.kind === "tool-call" ? diffSelection : null;
   // Turn and git diffs name files from the repository root; a tool call's diff names them as
   // its provider recorded them, absolute or relative to the workspace.
   const diffPathRepositoryRoot = toolCallSelection ? undefined : activeRepositoryRoot;
@@ -402,12 +424,6 @@ export default function DiffPanel({
     diffSelection.kind === "branch" ||
     diffSelection.kind === "unstaged" ||
     diffSelection.kind === "commit";
-  const toolCallEnvironmentId =
-    toolCallSelection?.environmentId ?? routeThreadRef?.environmentId ?? null;
-  const toolCallThreadRef =
-    toolCallSelection && toolCallEnvironmentId
-      ? scopeThreadRef(toolCallEnvironmentId, toolCallSelection.threadId)
-      : null;
   const toolCallItems = useQuietThreadVisibleTurnItems(toolCallThreadRef);
   const toolCallDetail = useTurnItemDetail(
     toolCallSelection && toolCallEnvironmentId
@@ -607,7 +623,7 @@ export default function DiffPanel({
 
   const toolCallPreview =
     toolCallSelection && toolCallItem?.type === "file_change"
-      ? toolCallDiff(toolCallItem, activeCwd, messages)
+      ? toolCallDiff(toolCallItem, effectiveDiffCwd, messages)
       : null;
   const turnSections =
     selectedTurn && activeCheckpointDiff.data
@@ -977,12 +993,12 @@ export default function DiffPanel({
   };
   const renderImagePreview = (filePath: string) => {
     const absolutePath = workingTreeImagePath(filePath);
-    if (!panelThreadRef || !activeCwd || absolutePath === null) return null;
+    if (!effectiveDiffThreadRef || !effectiveDiffCwd || absolutePath === null) return null;
     const resource = workspaceAssetResource({
       kind: "workspace-file",
-      threadRef: panelThreadRef,
+      threadRef: effectiveDiffThreadRef,
       draft: routeThreadRef === null,
-      workspaceRoot: activeCwd,
+      workspaceRoot: effectiveDiffCwd,
       absolutePath,
     });
     return resource._tag === "workspace-file" ||
@@ -990,10 +1006,10 @@ export default function DiffPanel({
       resource._tag === "draft-workspace-file" ? (
       <div className="flex justify-center p-3">
         <ChatMarkdownAssetImage
-          environmentId={panelThreadRef.environmentId}
+          environmentId={effectiveDiffThreadRef.environmentId}
           resource={resource}
           alt={filePath}
-          workspaceRoot={activeCwd}
+          workspaceRoot={effectiveDiffCwd}
           // A binary change keeps the same diff metadata, and a draft has no mutation id: follow
           // each diff fetch so Refresh diff also re-reads the image.
           workspaceMutationId={`${workspaceMutationId ?? ""}:${branchDiffPreview.dataUpdatedAt}`}
@@ -1002,13 +1018,13 @@ export default function DiffPanel({
     ) : null;
   };
   const openDiffFile = (filePath: string) => {
-    const repositoryFile = repositoryFileTarget(filePath);
+    const repositoryFile = toolCallSelection ? null : repositoryFileTarget(filePath);
     openDiffFilePrimaryAction({
       // The file viewer reads below the thread's folder; a repository outside it opens in the editor.
-      threadRef: repositoryFile?.threadPath === null ? null : panelThreadRef,
+      threadRef: repositoryFile?.threadPath === null ? null : effectiveDiffThreadRef,
       filePath:
         repositoryFile === null ? filePath : (repositoryFile.threadPath ?? repositoryFile.path),
-      activeCwd: repositoryFile?.threadPath === null ? repositoryFile.cwd : activeCwd,
+      activeCwd: repositoryFile?.threadPath === null ? repositoryFile.cwd : effectiveDiffCwd,
       repositoryRoot: repositoryFile ? undefined : diffPathRepositoryRoot,
       openInEditor: (targetPath) => {
         void (async () => {
@@ -1016,10 +1032,10 @@ export default function DiffPanel({
           if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
             console.warn("Failed to open diff file in editor.", {
               operation: "open-diff-file",
-              ...(routeThreadRef
+              ...(effectiveDiffThreadRef
                 ? {
-                    environmentId: routeThreadRef.environmentId,
-                    threadId: routeThreadRef.threadId,
+                    environmentId: effectiveDiffThreadRef.environmentId,
+                    threadId: effectiveDiffThreadRef.threadId,
                   }
                 : {}),
               ...safeErrorLogAttributes(squashAtomCommandFailure(result)),
@@ -1804,17 +1820,19 @@ export default function DiffPanel({
                     const filePath = title?.textContent;
                     if (!filePath) return;
                     event.preventDefault();
-                    const repositoryFile = repositoryFileTarget(filePath);
+                    const repositoryFile = toolCallSelection
+                      ? null
+                      : repositoryFileTarget(filePath);
                     onFileContextMenu(
                       repositoryFile?.cwd === undefined
                         ? {
-                            environmentId: activeThread?.environmentId ?? null,
+                            environmentId: effectiveDiffEnvironmentId,
                             filePath,
-                            workspaceRoot: activeCwd,
+                            workspaceRoot: effectiveDiffCwd,
                             repositoryRoot: repositoryFile ? undefined : diffPathRepositoryRoot,
                           }
                         : {
-                            environmentId: activeThread?.environmentId ?? null,
+                            environmentId: effectiveDiffEnvironmentId,
                             filePath: repositoryFile.path,
                             workspaceRoot: repositoryFile.cwd,
                           },
@@ -1824,8 +1842,8 @@ export default function DiffPanel({
                 >
                   <AnnotatableCodeView
                     key={collapseScopeKey ?? reviewSectionId}
-                    environmentId={activeThread?.environmentId}
-                    projectId={activeThread?.projectId}
+                    environmentId={effectiveDiffEnvironmentId ?? undefined}
+                    projectId={effectiveDiffProjectId ?? undefined}
                     viewerRef={attachCodeView}
                     onScroll={codeViewScroll.onScroll}
                     codeViewKey={codeViewMountKey}
@@ -1842,7 +1860,7 @@ export default function DiffPanel({
                       return (
                         <DiffFileHeaderSuffix
                           filePath={path}
-                          workspaceRoot={activeCwd}
+                          workspaceRoot={effectiveDiffCwd}
                           hasStat={fileStats.has(path)}
                           error={state?.error ?? false}
                           truncated={state?.truncated ?? false}

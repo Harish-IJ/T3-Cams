@@ -440,6 +440,7 @@ function CamsSidebarRow({
         <button
           type="button"
           data-sidebar-action-for={groupRowId}
+          data-sidebar-toggle-for={groupRowId}
           aria-label={cams.expanded ? gt`Collapse Cams` : gt`Expand Cams`}
           aria-expanded={cams.expanded}
           data-cams-sidebar-toggle={cams.id}

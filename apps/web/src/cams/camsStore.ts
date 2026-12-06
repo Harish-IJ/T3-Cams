@@ -327,6 +327,47 @@ function removeCamsEntry(
   };
 }
 
+let warnedStorageWriteFailure = false;
+
+export function __resetCamsStorageWarningForTests() {
+  warnedStorageWriteFailure = false;
+}
+
+export function createSafeCamsStorage(inner: StateStorage): StateStorage {
+  const notifyFailure = () => {
+    if (warnedStorageWriteFailure) return;
+    warnedStorageWriteFailure = true;
+    toastManager.add({
+      type: "warning",
+      title: m(msg("Could not save Cams layout")),
+      description: m(msg("Browser storage is full. Changes remain active until reload.")),
+    });
+  };
+  return {
+    getItem: (name) => {
+      try {
+        return inner.getItem(name);
+      } catch {
+        return null;
+      }
+    },
+    setItem: (name, value) => {
+      try {
+        inner.setItem(name, value);
+      } catch {
+        notifyFailure();
+      }
+    },
+    removeItem: (name) => {
+      try {
+        inner.removeItem(name);
+      } catch {
+        notifyFailure();
+      }
+    },
+  };
+}
+
 export const useCamsStore = create<CamsStoreState>()(
   persist(
     (set) => ({
@@ -710,44 +751,3 @@ export const useCamsStore = create<CamsStoreState>()(
     },
   ),
 );
-
-let warnedStorageWriteFailure = false;
-
-export function __resetCamsStorageWarningForTests() {
-  warnedStorageWriteFailure = false;
-}
-
-export function createSafeCamsStorage(inner: StateStorage): StateStorage {
-  const notifyFailure = () => {
-    if (warnedStorageWriteFailure) return;
-    warnedStorageWriteFailure = true;
-    toastManager.add({
-      type: "warning",
-      title: m(msg("Could not save Cams layout")),
-      description: m(msg("Browser storage is full. Changes remain active until reload.")),
-    });
-  };
-  return {
-    getItem: (name) => {
-      try {
-        return inner.getItem(name);
-      } catch {
-        return null;
-      }
-    },
-    setItem: (name, value) => {
-      try {
-        inner.setItem(name, value);
-      } catch {
-        notifyFailure();
-      }
-    },
-    removeItem: (name) => {
-      try {
-        inner.removeItem(name);
-      } catch {
-        notifyFailure();
-      }
-    },
-  };
-}
