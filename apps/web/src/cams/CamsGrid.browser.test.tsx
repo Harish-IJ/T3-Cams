@@ -68,7 +68,7 @@ vi.mock("../state/entities", () => ({
   useProject: () => ({
     id: ProjectId.make("proj-1"),
     environmentId: "env-1" as EnvironmentId,
-    title: "T3xIJ",
+    title: "T3-Cams",
   }),
   useVisibleThreadShells: () => [],
   useTimelineVisibleTurnItems: () => [],

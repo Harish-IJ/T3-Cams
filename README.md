@@ -1,4 +1,4 @@
-<h1 align="center">T3xIJ</h1>
+<h1 align="center">T3-Cams</h1>
 
 <p align="center"><strong>CAMS ~ fork by IJ</strong></p>
 
@@ -14,6 +14,7 @@
   <a href="#how-to-use-cams">How to Use</a> •
   <a href="#keyboard-shortcuts">Shortcuts</a> •
   <a href="#how-its-built">Architecture</a> •
+  <a href="#install">Install</a> •
   <a href="#run-from-source">Run from Source</a>
 </p>
 
@@ -21,10 +22,10 @@
 > **Unofficial Fork.** This repository is not affiliated with, endorsed by, or maintained by T3 Tools, Inc. "T3 Code" and the T3 marks are trademarks of T3 Tools, Inc. For the official app and releases, visit [t3.codes](https://t3.codes) or [github.com/pingdotgg/t3code](https://github.com/pingdotgg/t3code). See [Trademarks](#trademarks).
 
 <p align="center">
-  <img src=".github/readme/cams-hero.webp" alt="T3xIJ Cams 3-pane split workspace showing three parallel agent threads, sidebar Cams group with colored status dots, and one shared composer" width="100%" />
+  <img src=".github/readme/cams-hero.webp" alt="T3-Cams 3-pane split workspace showing three parallel agent threads, sidebar Cams group with colored status dots, and one shared composer" width="100%" />
 </p>
 
-**T3xIJ** runs coding agents on your machine (Claude Code, Codex, Cursor, OpenCode, Grok Build, Antigravity, Kiro, Pi, Muse Code, fx, and any [ACP](./docs/user/providers-acp.md) agent) inside one fast GUI — and lets you watch, steer, and triage multiple agent threads side by side in split panes instead of tab-hopping between conversations.
+**T3-Cams** runs coding agents on your machine (Claude Code, Codex, Cursor, OpenCode, Grok Build, Antigravity, Kiro, Pi, Muse Code, fx, and any [ACP](./docs/user/providers-acp.md) agent) inside one fast GUI — and lets you watch, steer, and triage multiple agent threads side by side in split panes instead of tab-hopping between conversations.
 
 ---
 
@@ -124,9 +125,23 @@ Cams is built as a focused client-side layer in [`apps/web/src/cams/`](./apps/we
 
 ---
 
+## Install
+
+Prebuilt macOS Apple Silicon (`.dmg`) builds are published on the [Releases page](https://github.com/Harish-IJ/T3-Cams/releases/latest):
+
+1. Quit any running T3 Code desktop app (`⌘Q`).
+2. Download the latest `T3-Cams-*-arm64.dmg` and drag **`T3 (Beta).app`** into `/Applications`.
+3. Because fork builds are ad-hoc signed (not Apple notarized), clear Gatekeeper quarantine once before launching:
+   ```bash
+   xattr -cr "/Applications/T3 (Beta).app"
+   ```
+4. Launch **`T3 (Beta).app`** — it reads your existing `~/.t3/userdata` threads, projects, and settings automatically, with upstream auto-updates disabled.
+
+---
+
 ## Run from source
 
-There are no prebuilt release binaries for this fork — run it directly from source.
+Prefer building locally or running on another platform? Start directly from source:
 
 ### Prerequisites
 
@@ -136,8 +151,8 @@ There are no prebuilt release binaries for this fork — run it directly from so
 ### Start the web + server dev stack
 
 ```bash
-git clone https://github.com/Harish-IJ/T3xIJ.git
-cd T3xIJ
+git clone https://github.com/Harish-IJ/T3-Cams.git
+cd T3-Cams
 vp i
 vp run dev
 ```
