@@ -2,7 +2,7 @@ import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environ
 import type { ScopedThreadRef } from "@t3tools/contracts";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 
-import type { SidebarThreadStatus } from "../components/Sidebar.logic";
+import type { ThreadListStatus } from "@t3tools/client-runtime/state/thread-status";
 import {
   type Cams,
   type CamsStatus,
@@ -14,9 +14,9 @@ import { findCamByThread, listCams } from "./camsTree";
 
 export function camsCombinedStatus(
   cams: Cams,
-  resolveStatus: (threadRef: ScopedThreadRef) => SidebarThreadStatus | null,
+  resolveStatus: (threadRef: ScopedThreadRef) => ThreadListStatus | null,
 ): CamsStatus {
-  const statuses: Array<SidebarThreadStatus> = [];
+  const statuses: Array<ThreadListStatus> = [];
   for (const cam of listCams(cams.root)) {
     if (cam.threadRef === null) continue;
     const status = resolveStatus(cam.threadRef);
@@ -30,7 +30,7 @@ export function camsCombinedStatus(
 export function workingShelfCams(
   state: Pick<CamsStoreState, "cams" | "order">,
   candidateThreadKeys: ReadonlySet<string>,
-  resolveStatus: (threadRef: ScopedThreadRef) => SidebarThreadStatus | null,
+  resolveStatus: (threadRef: ScopedThreadRef) => ThreadListStatus | null,
 ): ReadonlyArray<Cams> {
   const result: Array<Cams> = [];
   for (const id of state.order) {
@@ -155,7 +155,7 @@ export function partitionSidebarCams(input: {
     readonly collapsed: boolean;
     readonly threads: ReadonlyArray<EnvironmentThreadShell>;
   }> | null;
-  readonly resolveStatus: (threadRef: ScopedThreadRef) => SidebarThreadStatus | null;
+  readonly resolveStatus: (threadRef: ScopedThreadRef) => ThreadListStatus | null;
 }): SidebarCamsPartition {
   if (!input.enabled || input.state.order.length === 0) {
     return {

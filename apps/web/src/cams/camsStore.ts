@@ -5,7 +5,7 @@ import { msg } from "gt-react";
 import { create } from "zustand";
 import { createJSONStorage, persist, type StateStorage } from "zustand/middleware";
 
-import type { SidebarThreadStatus } from "../components/Sidebar.logic";
+import type { ThreadListStatus } from "@t3tools/client-runtime/state/thread-status";
 import { toastManager } from "../components/ui/toast";
 import { m } from "../i18n/messages";
 import { resolveStorage } from "../lib/storage";
@@ -266,7 +266,7 @@ export function camsForThread(
   return result;
 }
 
-export function combineCamsStatus(statuses: ReadonlyArray<SidebarThreadStatus>): CamsStatus {
+export function combineCamsStatus(statuses: ReadonlyArray<ThreadListStatus>): CamsStatus {
   let hasWorking = false;
   for (const status of statuses) {
     if (status === "approval" || status === "input" || status === "request") {

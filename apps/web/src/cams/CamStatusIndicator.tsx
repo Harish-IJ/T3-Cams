@@ -1,8 +1,11 @@
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
+import {
+  hasUnseenCompletion,
+  resolveThreadListStatus,
+} from "@t3tools/client-runtime/state/thread-status";
 import { BellIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 
-import { hasUnseenCompletion, resolveSidebarThreadStatus } from "../components/Sidebar.logic";
 import { cn } from "../lib/utils";
 import { CAM_COLOR_STYLES, type CamColor } from "./camColors";
 
@@ -32,7 +35,7 @@ export function resolveCamThreadActivity(thread: EnvironmentThreadShell | null):
   if (!thread) {
     return { needsAttention: false, isWorking: false, completedAt: null };
   }
-  const status = resolveSidebarThreadStatus(thread);
+  const status = resolveThreadListStatus(thread);
   const needsAttention = status === "approval" || status === "input" || status === "request";
   const isWorking =
     status === "working" ||

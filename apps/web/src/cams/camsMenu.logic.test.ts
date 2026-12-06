@@ -11,7 +11,7 @@ import {
   threadClickCamsId,
   workingShelfCams,
 } from "./camsMenu.logic";
-import type { SidebarThreadStatus } from "../components/Sidebar.logic";
+import type { ThreadListStatus } from "@t3tools/client-runtime/state/thread-status";
 import { useCamsStore } from "./camsStore";
 
 const ENV_ID = EnvironmentId.make("env-1");
@@ -123,7 +123,7 @@ describe("camsMenu.logic", () => {
     store.addCam(camsId, { threadRef: threadB, nextTo: camId, side: "right" }, 2_000);
     const settled = store.createCams(threadC, "Beta", 3_000);
 
-    const statusByKey = new Map<string, SidebarThreadStatus>([
+    const statusByKey = new Map<string, ThreadListStatus>([
       [scopedThreadKey(threadA), "ready"],
       [scopedThreadKey(threadB), "working"],
       [scopedThreadKey(threadC), "ready"],
@@ -162,7 +162,7 @@ describe("camsMenu.logic", () => {
     const state = useCamsStore.getState();
 
     // Thread A is working (in workingThreads), Thread B needs approval (in activeThreads).
-    const needsYouStatus = new Map<string, SidebarThreadStatus>([
+    const needsYouStatus = new Map<string, ThreadListStatus>([
       [scopedThreadKey(threadA), "working"],
       [scopedThreadKey(threadB), "approval"],
     ]);
@@ -184,7 +184,7 @@ describe("camsMenu.logic", () => {
     ).toEqual([camsId]);
 
     // Both threads finish -> settled -> stays in active section.
-    const settledStatus = new Map<string, SidebarThreadStatus>([
+    const settledStatus = new Map<string, ThreadListStatus>([
       [scopedThreadKey(threadA), "ready"],
       [scopedThreadKey(threadB), "ready"],
     ]);
@@ -222,7 +222,7 @@ describe("camsMenu.logic", () => {
 
     // First cam is settled, second cam is working -> Cams appears in Working shelf.
     const workingKeys = new Set([scopedThreadKey(threadB)]);
-    const statusByKey = new Map<string, SidebarThreadStatus>([
+    const statusByKey = new Map<string, ThreadListStatus>([
       [scopedThreadKey(threadA), "ready"],
       [scopedThreadKey(threadB), "working"],
     ]);

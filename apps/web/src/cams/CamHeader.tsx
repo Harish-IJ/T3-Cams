@@ -1,4 +1,8 @@
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
+import {
+  hasUnseenCompletion,
+  resolveThreadListRowStatus,
+} from "@t3tools/client-runtime/state/thread-status";
 import type { ScopedThreadRef } from "@t3tools/contracts";
 import { backgroundWorkHoldsCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import { useNavigate } from "@tanstack/react-router";
@@ -17,11 +21,7 @@ import {
 } from "lucide-react";
 import { useState, type DragEvent, type MouseEvent } from "react";
 
-import {
-  hasUnseenCompletion,
-  resolveSidebarRowStatus,
-  resolveThreadStatusPill,
-} from "../components/Sidebar.logic";
+import { resolveThreadStatusPill } from "../components/Sidebar.logic";
 import { Button } from "../components/ui/button";
 import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "../components/ui/menu";
 import { Popover, PopoverPopup, PopoverTrigger } from "../components/ui/popover";
@@ -86,7 +86,7 @@ export function CamHeader({
   const isCompletedPill =
     thread !== null &&
     hasUnseenCompletion(thread) &&
-    resolveSidebarRowStatus(thread) === "ready" &&
+    resolveThreadListRowStatus(thread) === "ready" &&
     !backgroundWorkHoldsCompletion(thread.pendingBackgroundTasks ?? []) &&
     !(thread.interactionMode === "plan" && thread.hasActionableProposedPlan);
   const statusPill =

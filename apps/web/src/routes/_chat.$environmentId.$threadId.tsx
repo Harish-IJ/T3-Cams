@@ -1,8 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { parseCamsSearch } from "../cams/camsRoute";
 
-// The _chat layout owns ChatView so draft promotion keeps it mounted.
+// _chat owns ChatView; omitting component avoids fetching an empty code-split chunk on entry.
 export const Route = createFileRoute("/_chat/$environmentId/$threadId")({
   validateSearch: parseCamsSearch,
-  component: () => null,
 });

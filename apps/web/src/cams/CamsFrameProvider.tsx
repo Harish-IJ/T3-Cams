@@ -4,7 +4,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useRef, type ReactNode } from "react";
 
 import {
-  selectThreadPanelVisibility,
+  selectThreadPanelOpen,
   selectThreadRightPanelState,
   useRightPanelStore,
 } from "../rightPanelStore";
@@ -106,19 +106,20 @@ export function CamsFrameProvider({
       rightPanelStore.close(threadRef);
     }
 
-    const prevThreadPanel = selectThreadPanelVisibility(
-      rightPanelStore.threadPanelVisibilityByThreadKey,
-      previous.threadRef,
-    );
-    const nextThreadPanel = selectThreadPanelVisibility(
-      rightPanelStore.threadPanelVisibilityByThreadKey,
-      threadRef,
-    );
-    if (prevThreadPanel.inlineOpen !== nextThreadPanel.inlineOpen) {
-      rightPanelStore.setThreadPanelOpen(threadRef, "inline", prevThreadPanel.inlineOpen);
-    }
-    if (prevThreadPanel.popoverOpen !== nextThreadPanel.popoverOpen) {
-      rightPanelStore.setThreadPanelOpen(threadRef, "popover", prevThreadPanel.popoverOpen);
+    for (const presentation of ["inline", "popover"] as const) {
+      const prevOpen = selectThreadPanelOpen(
+        rightPanelStore.threadPanelVisibilityByThreadKey,
+        previous.threadRef,
+        presentation,
+      );
+      const nextOpen = selectThreadPanelOpen(
+        rightPanelStore.threadPanelVisibilityByThreadKey,
+        threadRef,
+        presentation,
+      );
+      if (prevOpen !== nextOpen) {
+        rightPanelStore.setThreadPanelOpen(threadRef, presentation, prevOpen);
+      }
     }
   }, [resolvedCamsId, routeThreadKey, threadRef]);
 

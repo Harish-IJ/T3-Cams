@@ -3,6 +3,10 @@ import { settlePromise } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { canSnooze } from "@t3tools/client-runtime/state/thread-settled";
 import {
+  hasUnseenCompletion,
+  resolveThreadListRowStatus,
+} from "@t3tools/client-runtime/state/thread-status";
+import {
   AuthOrchestrationOperateScope,
   type ContextMenuItem,
   type ContextMenuSource,
@@ -20,11 +24,7 @@ import {
   type MouseEvent as ReactMouseEvent,
 } from "react";
 
-import {
-  hasUnseenCompletion,
-  resolveSidebarRowStatus,
-  resolveThreadStatusPill,
-} from "../components/Sidebar.logic";
+import { resolveThreadStatusPill } from "../components/Sidebar.logic";
 import type { SnoozePreset } from "../components/Sidebar.snooze";
 import { SnoozeMenuButton } from "../components/sidebar/SidebarThreadRow";
 import { Button } from "../components/ui/button";
@@ -200,7 +200,7 @@ function CamsSidebarChildRow({
   const isCompletedPill =
     thread !== null &&
     hasUnseenCompletion(thread) &&
-    resolveSidebarRowStatus(thread) === "ready" &&
+    resolveThreadListRowStatus(thread) === "ready" &&
     !backgroundWorkHoldsCompletion(thread.pendingBackgroundTasks ?? []) &&
     !(thread.interactionMode === "plan" && thread.hasActionableProposedPlan);
   const statusPill =
@@ -354,7 +354,7 @@ function CamsSidebarRow({
 
   const status = camsCombinedStatus(cams, (threadRef) => {
     const shell = threadByKey.get(scopedThreadKey(threadRef)) ?? readThreadShell(threadRef);
-    return shell ? resolveSidebarRowStatus(shell) : null;
+    return shell ? resolveThreadListRowStatus(shell) : null;
   });
   const camCount = threadedCams.length;
 
