@@ -8,6 +8,7 @@ import { Link, Navigate, useNavigate } from "@tanstack/react-router";
 import { T } from "gt-react";
 import { useEffect, useState } from "react";
 
+import { CamsFrameProvider } from "../cams/CamsFrameProvider";
 import ChatView from "./ChatView";
 import { BackgroundThreadContext, HiddenThreadContext } from "./chat/backgroundThread";
 import { Button } from "./ui/button";
@@ -240,7 +241,14 @@ export function ThreadRouteView({
       inert={background}
     >
       <BackgroundThreadContext value={background}>
-        <HiddenThreadContext value={background}>{view}</HiddenThreadContext>
+        <HiddenThreadContext value={background}>
+          <CamsFrameProvider
+            threadRef={target.kind === "server" ? target.threadRef : null}
+            background={background}
+          >
+            {view}
+          </CamsFrameProvider>
+        </HiddenThreadContext>
       </BackgroundThreadContext>
       {background ? null : redirect}
     </SidebarInset>

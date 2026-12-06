@@ -1,6 +1,7 @@
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { m, type MessageResolver } from "../i18n/messages";
+import { useCamsPaletteItems } from "../cams/camsPalette";
 import { ThreadContextDragGhost } from "./chat/ThreadContextDragGhost";
 import { threadPullRequestLinkMode } from "@t3tools/client-runtime/thread-pull-request-compatibility";
 import { visibleThreadPullRequests } from "@t3tools/shared/threadPullRequests";
@@ -1086,17 +1087,22 @@ function OpenCommandPaletteDialog(props: {
   } = useCommandPaletteThreadItems({ activeThread: activeThread ?? null, threadSearchQuery });
   // Recent means used recently: written in or opened, whichever is later. The
   // open thread would always lead that list, so it is left out.
+  const camsItems = useCamsPaletteItems(messages);
+
   const activeThreadValue = activeThread
     ? `thread:${activeThread.environmentId}:${activeThread.id}`
     : null;
-  const recentThreadItems = allThreadItems
-    .filter((item) => item.value !== activeThreadValue)
-    .toSorted(
-      (left, right) =>
-        (right.threadSearch ? threadRecentUse(right.threadSearch) : 0) -
-        (left.threadSearch ? threadRecentUse(left.threadSearch) : 0),
-    )
-    .slice(0, RECENT_THREAD_LIMIT);
+  const recentThreadItems = [
+    ...camsItems,
+    ...allThreadItems
+      .filter((item) => item.value !== activeThreadValue)
+      .toSorted(
+        (left, right) =>
+          (right.threadSearch ? threadRecentUse(right.threadSearch) : 0) -
+          (left.threadSearch ? threadRecentUse(left.threadSearch) : 0),
+      )
+      .slice(0, RECENT_THREAD_LIMIT),
+  ];
 
   const pushPaletteView = useStableCallback((view: CommandPaletteView): void => {
     viewGeneration.current += 1;
@@ -2053,7 +2059,7 @@ function OpenCommandPaletteDialog(props: {
               },
               messages,
             )
-          : allThreadItems,
+          : [...allThreadItems, ...camsItems],
       threadMessageItems: isLinkedThreadSearch ? [] : threadMessageItems,
       now: searchNow,
     },

@@ -3,6 +3,7 @@ import { turnItemDetailRevision } from "@t3tools/client-runtime/work-log/item-de
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import {
   trimAsciiWhitespace,
+  type EnvironmentId,
   type RunId,
   type ScopedThreadRef,
   type ThreadId,
@@ -14,6 +15,7 @@ import { createJSONStorage, persist } from "zustand/middleware";
 import { resolveStorage } from "./lib/storage";
 
 export interface ToolCallDiffTarget {
+  readonly environmentId?: EnvironmentId;
   readonly threadId: ThreadId;
   readonly itemId: TurnItemId;
   readonly revision: string;

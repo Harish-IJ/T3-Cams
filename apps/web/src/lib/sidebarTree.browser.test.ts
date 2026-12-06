@@ -79,6 +79,37 @@ describe("sidebar keyboard navigation", () => {
     expect(group.getAttribute("aria-expanded")).toBe("false");
   });
 
+  it("uses a linked toggle button for ArrowRight/ArrowLeft without activating the row", () => {
+    using tree = setup();
+    const toggle = document.createElement("button");
+    toggle.dataset.sidebarToggleFor = "cams:1";
+    toggle.setAttribute("aria-expanded", "false");
+    tree.root.append(toggle);
+    const group = tree.row("cams:1");
+    const activate = vi.fn();
+    group.addEventListener("click", activate);
+    toggle.addEventListener("click", () => {
+      const expanded = toggle.getAttribute("aria-expanded") === "true";
+      toggle.setAttribute("aria-expanded", String(!expanded));
+      if (expanded) tree.root.querySelector('[data-sidebar-row="cams:1:child"]')?.remove();
+      else tree.row("cams:1:child", "cams:1");
+    });
+    tree.install();
+    group.focus();
+    press(group, "ArrowRight");
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    expect(activate).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(group);
+    press(group, "ArrowRight");
+    const child = document.activeElement as HTMLElement;
+    expect(child.dataset.sidebarRow).toBe("cams:1:child");
+    press(child, "ArrowLeft");
+    expect(document.activeElement).toBe(group);
+    press(group, "ArrowLeft");
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    expect(activate).not.toHaveBeenCalled();
+  });
+
   it("opens the row menu on Shift+F10 release without moving focus", () => {
     using tree = setup();
     tree.row("first");

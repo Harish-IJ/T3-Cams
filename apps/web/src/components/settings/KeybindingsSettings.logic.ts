@@ -274,6 +274,7 @@ const KEYBINDING_GROUPS = [
     ],
   },
   { id: "threads", title: msg("Threads"), prefixes: ["thread", "chat", "pullRequest"] },
+  { id: "cams", title: msg("Cams"), prefixes: ["cams"] },
   { id: "composer", title: msg("Composer"), prefixes: ["composer", "modelPicker"] },
   { id: "terminal", title: msg("Terminal"), prefixes: ["terminal"] },
   { id: "preview", title: msg("Preview & diff"), prefixes: ["preview", "diff"] },
@@ -535,6 +536,16 @@ const COMMAND_LABELS: Partial<Record<KeybindingCommand, string>> = {
   "thread.pin": msg("Thread: Pin"),
   "thread.regenerateTitle": msg("Thread: Regenerate Title"),
   "thread.undo": msg("Thread: Undo"),
+  "cams.splitRight": msg("Cams: Split Right"),
+  "cams.splitDown": msg("Cams: Split Down"),
+  "cams.focusLeft": msg("Cams: Focus Left"),
+  "cams.focusRight": msg("Cams: Focus Right"),
+  "cams.focusUp": msg("Cams: Focus Up"),
+  "cams.focusDown": msg("Cams: Focus Down"),
+  "cams.focusNext": msg("Cams: Next Cam"),
+  "cams.focusPrevious": msg("Cams: Previous Cam"),
+  "cams.closeCam": msg("Cams: Close Cam"),
+  "cams.toggleMaximize": msg("Cams: Maximize / Restore Cam"),
 };
 
 // Whole labels: search titles keep the encoded message, which cannot nest another one.

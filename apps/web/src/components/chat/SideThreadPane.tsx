@@ -13,6 +13,7 @@ import { Trash2Icon, XIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import { useComposerDraftStore } from "../../composerDraftStore";
+import { CamsFrameContext } from "../../cams/camsFrameContext";
 import { ComposerHandleContext } from "../../composerHandleContext";
 import { useClientSettings } from "../../hooks/useSettings";
 import { releaseComposerDraftUploads } from "../../lib/composerDraftUploads";
@@ -207,14 +208,16 @@ export default function SideThreadPane(props: {
         </p>
       ) : renderState === "loading" && thread === null ? null : (
         <BackgroundThreadContext value>
-          <ComposerHandleContext value={null}>
-            <ChatView
-              environmentId={parentRef.environmentId}
-              threadId={threadId}
-              routeKind="server"
-              embedded={props.parentPanel}
-            />
-          </ComposerHandleContext>
+          <CamsFrameContext value={null}>
+            <ComposerHandleContext value={null}>
+              <ChatView
+                environmentId={parentRef.environmentId}
+                threadId={threadId}
+                routeKind="server"
+                embedded={props.parentPanel}
+              />
+            </ComposerHandleContext>
+          </CamsFrameContext>
         </BackgroundThreadContext>
       )}
     </div>

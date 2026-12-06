@@ -57,6 +57,9 @@ import { useCopyToClipboard } from "./useCopyToClipboard";
 import { useNewThreadHandler } from "./useHandleNewThread";
 import { useClientSettings } from "./useSettings";
 import { canTurnThreadIntoProject, useThreadActions } from "./useThreadActions";
+import { listCamsMenuTargets, runCamsThreadAction } from "../cams/camsActions";
+import { openCamWithNavigate } from "../cams/camsRoute";
+import { isCamsViewportSupported } from "../cams/camsViewport";
 
 function failureToast(title: string, error: unknown) {
   toastManager.add(
@@ -137,6 +140,7 @@ export function useThreadActionMenu(input: {
     };
     const isRegeneratingTitle = thread.titleRegeneration != null;
     const snoozePresets = resolveSnoozePresets(now, timestampFormat, threadRef.environmentId);
+    const camsList = isCamsViewportSupported() ? listCamsMenuTargets() : undefined;
     const items = buildThreadActionMenuItems({
       canOperate: readEnvironmentScope(threadRef.environmentId, AuthOrchestrationOperateScope),
       canTriage: threadTriagePermitted(threadRef.environmentId),
@@ -162,6 +166,7 @@ export function useThreadActionMenu(input: {
       canContinueElsewhere:
         threadCanStartHandoff(thread.handoff) && readCanMoveThreads(threadRef.environmentId),
       canTurnIntoProject: canTurnThreadIntoProject(threadRef),
+      cams: camsList,
     });
     const run = async (action: ThreadActionMenuId) => {
       const api = readLocalApi();
@@ -176,6 +181,16 @@ export function useThreadActionMenu(input: {
           m(msg("Thread action unavailable")),
           new Error(m(msg("This connection cannot change threads."))),
         );
+        return;
+      }
+      if (
+        runCamsThreadAction({
+          action,
+          threadRef,
+          openCam: (camsId, camId) =>
+            openCamWithNavigate((opts) => router.navigate(opts), camsId, camId),
+        })
+      ) {
         return;
       }
       if (action.startsWith("snooze:")) {

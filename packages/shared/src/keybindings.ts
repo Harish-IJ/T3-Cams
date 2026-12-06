@@ -154,6 +154,16 @@ export const DEFAULT_KEYBINDINGS: ReadonlyArray<KeybindingRule> = [
   { key: "mod+shift+2", command: "usage.period.week", when: "usagePageOpen" },
   { key: "mod+shift+3", command: "usage.period.month", when: "usagePageOpen" },
   { key: "mod+shift+4", command: "usage.period.quarter", when: "usagePageOpen" },
+  { key: "mod+\\", command: "cams.splitRight", when: "!terminalFocus" },
+  { key: "mod+shift+\\", command: "cams.splitDown", when: "!terminalFocus" },
+  { key: "mod+alt+arrowleft", command: "cams.focusLeft", when: "!terminalFocus" },
+  { key: "mod+alt+arrowright", command: "cams.focusRight", when: "!terminalFocus" },
+  { key: "mod+alt+arrowup", command: "cams.focusUp", when: "!terminalFocus" },
+  { key: "mod+alt+arrowdown", command: "cams.focusDown", when: "!terminalFocus" },
+  { key: "ctrl+tab", command: "cams.focusNext", when: "!terminalFocus" },
+  { key: "ctrl+shift+tab", command: "cams.focusPrevious", when: "!terminalFocus" },
+  { key: "mod+alt+w", command: "cams.closeCam", when: "!terminalFocus" },
+  { key: "mod+alt+m", command: "cams.toggleMaximize", when: "!terminalFocus" },
 ];
 
 function normalizeKeyToken(token: string): string {
