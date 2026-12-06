@@ -1,4 +1,4 @@
-import { msg } from "gt-react";
+import { msg, part, plural } from "gt-react";
 import { LayoutGridIcon } from "lucide-react";
 import { createElement } from "react";
 
@@ -24,7 +24,15 @@ export function buildCamsActionItems(
         value: `cams:${entry.id}`,
         searchTerms: [entry.name, "cams"],
         title: entry.name,
-        description: count === 1 ? resolve(msg("1 cam")) : resolve(msg`${{ count }} cams`),
+        description: resolve(
+          msg`${plural(
+            { count },
+            {
+              one: part`${{ count }} cam`,
+              other: part`${{ count }} cams`,
+            },
+          )}`,
+        ),
         icon: createElement(LayoutGridIcon, { className: "size-4" }),
         run: async () => {
           await open(entry.id);

@@ -402,12 +402,18 @@ export default function DiffPanel({
     diffSelection.kind === "branch" ||
     diffSelection.kind === "unstaged" ||
     diffSelection.kind === "commit";
-  const toolCallItems = useQuietThreadVisibleTurnItems(toolCallSelection ? routeThreadRef : null);
+  const toolCallEnvironmentId =
+    toolCallSelection?.environmentId ?? routeThreadRef?.environmentId ?? null;
+  const toolCallThreadRef =
+    toolCallSelection && toolCallEnvironmentId
+      ? scopeThreadRef(toolCallEnvironmentId, toolCallSelection.threadId)
+      : null;
+  const toolCallItems = useQuietThreadVisibleTurnItems(toolCallThreadRef);
   const toolCallDetail = useTurnItemDetail(
-    toolCallSelection && routeThreadRef
+    toolCallSelection && toolCallEnvironmentId
       ? {
           ...resolveToolCallDiffTarget(toolCallSelection, toolCallItems),
-          environmentId: routeThreadRef.environmentId,
+          environmentId: toolCallEnvironmentId,
         }
       : null,
   );

@@ -60,52 +60,61 @@ describe("threadsToPrune", () => {
     expect(result).toEqual([]);
   });
 
-  it("a missing thread is pruned once its environment shell is live and exhaustive", () => {
+  it("does not prune an absent shell row without authoritative removal confirmation (newly created or unpaged settled)", () => {
     const liveRef = makeRef("thread-live");
-    const missingRef = makeRef("thread-missing");
-    const cams = [makeCams("c1", ["thread-live", "thread-missing", null])];
+    const newlyCreatedRef = makeRef("thread-newly-created");
+    const olderSettledRef = makeRef("thread-older-settled");
+    const cams = [
+      makeCams("c1", ["thread-live", "thread-newly-created", "thread-older-settled", null]),
+    ];
     const shells = new Map([[scopedThreadKey(liveRef), { archivedAt: null, deletedAt: null }]]);
 
     const result = threadsToPrune({
       cams,
       shells,
       liveEnvironmentIds: new Set([ENV_ID]),
-      hasOlderSettled: () => false,
-    });
-    expect(result).toEqual([scopedThreadKey(missingRef)]);
-  });
-
-  it("keeps missing threads when the environment omits older settled threads from its shell window", () => {
-    const cams = [makeCams("c1", ["thread-older-settled"])];
-    const result = threadsToPrune({
-      cams,
-      shells: new Map(),
-      liveEnvironmentIds: new Set([ENV_ID]),
-      hasOlderSettled: () => true,
+      authoritativeStatusByKey: new Map([
+        [scopedThreadKey(newlyCreatedRef), "unknown"],
+        [scopedThreadKey(olderSettledRef), "alive"],
+      ]),
     });
     expect(result).toEqual([]);
   });
 
-  it("still prunes explicitly archived threads even when older settled threads exist", () => {
-    const archivedRef = makeRef("thread-archived");
-    const cams = [makeCams("c1", ["thread-archived"])];
-    const shells = new Map([
-      [scopedThreadKey(archivedRef), { archivedAt: "2026-01-01T00:00:00.000Z", deletedAt: null }],
-    ]);
+  it("prunes an absent shell row when the stream emitted thread.removed (archived or deleted)", () => {
+    const archivedViaRemoveRef = makeRef("thread-archived-removed");
+    const unpagedSettledRef = makeRef("thread-older-settled");
+    const cams = [makeCams("c1", ["thread-archived-removed", "thread-older-settled"])];
 
     const result = threadsToPrune({
       cams,
-      shells,
+      shells: new Map(),
       liveEnvironmentIds: new Set([ENV_ID]),
-      hasOlderSettled: () => true,
+      removedInShellKeys: new Set([scopedThreadKey(archivedViaRemoveRef)]),
+      authoritativeStatusByKey: new Map([[scopedThreadKey(unpagedSettledRef), "alive"]]),
     });
-    expect(result).toEqual([scopedThreadKey(archivedRef)]);
+    expect(result).toEqual([scopedThreadKey(archivedViaRemoveRef)]);
   });
 
-  it("a deleted thread is pruned", () => {
+  it("prunes an absent shell row when authoritative detail confirms removal", () => {
+    const deletedRef = makeRef("thread-confirmed-deleted");
+    const cams = [makeCams("c1", ["thread-confirmed-deleted"])];
+
+    const result = threadsToPrune({
+      cams,
+      shells: new Map(),
+      liveEnvironmentIds: new Set([ENV_ID]),
+      authoritativeStatusByKey: new Map([[scopedThreadKey(deletedRef), "removed"]]),
+    });
+    expect(result).toEqual([scopedThreadKey(deletedRef)]);
+  });
+
+  it("prunes explicitly archived or deleted shell rows", () => {
+    const archivedRef = makeRef("thread-archived");
     const deletedRef = makeRef("thread-deleted");
-    const cams = [makeCams("c1", ["thread-deleted"])];
+    const cams = [makeCams("c1", ["thread-archived", "thread-deleted"])];
     const shells = new Map([
+      [scopedThreadKey(archivedRef), { archivedAt: "2026-01-01T00:00:00.000Z", deletedAt: null }],
       [scopedThreadKey(deletedRef), { archivedAt: null, deletedAt: "2026-01-02T00:00:00.000Z" }],
     ]);
 
@@ -114,13 +123,17 @@ describe("threadsToPrune", () => {
       shells,
       liveEnvironmentIds: new Set([ENV_ID]),
     });
-    expect(result).toEqual([scopedThreadKey(deletedRef)]);
+    expect(result).toEqual([scopedThreadKey(archivedRef), scopedThreadKey(deletedRef)]);
   });
 
-  it("a live thread is kept", () => {
+  it("keeps live threads including tag-hidden threads present in unfiltered shell reads", () => {
     const liveRef = makeRef("thread-live");
-    const cams = [makeCams("c1", ["thread-live"])];
-    const shells = new Map([[scopedThreadKey(liveRef), { archivedAt: null, deletedAt: null }]]);
+    const tagHiddenRef = makeRef("thread-tag-hidden");
+    const cams = [makeCams("c1", ["thread-live", "thread-tag-hidden"])];
+    const shells = new Map([
+      [scopedThreadKey(liveRef), { archivedAt: null, deletedAt: null }],
+      [scopedThreadKey(tagHiddenRef), { archivedAt: null, deletedAt: null }],
+    ]);
 
     const result = threadsToPrune({
       cams,

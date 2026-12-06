@@ -1,10 +1,13 @@
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { ScopedThreadRef } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
+import { msg } from "gt-react";
 import { create } from "zustand";
-import { createJSONStorage, persist } from "zustand/middleware";
+import { createJSONStorage, persist, type StateStorage } from "zustand/middleware";
 
 import type { SidebarThreadStatus } from "../components/Sidebar.logic";
+import { toastManager } from "../components/ui/toast";
+import { m } from "../i18n/messages";
 import { resolveStorage } from "../lib/storage";
 import { randomUUID } from "../lib/utils";
 import { type CamColor, isCamColor, pickRandomCamColor } from "./camColors";
@@ -77,7 +80,7 @@ export interface CamsStoreState {
   renameCams(camsId: string, name: string): void;
   setExpanded(camsId: string, expanded: boolean): void;
   deleteCams(camsId: string): void;
-  restoreCams(entry: Cams, index?: number): void;
+  restoreCams(entry: Cams, index?: number, now?: number): void;
   removeThreadEverywhere(threadKey: string, now: number): void;
   dissolveStale(now: number, activeCamsId?: string | null): ReadonlyArray<string>;
 }
@@ -614,15 +617,18 @@ export const useCamsStore = create<CamsStoreState>()(
         set((state) => removeCamsEntry(state, camsId));
       },
 
-      restoreCams: (entry, index) => {
+      restoreCams: (entry, index, now = Date.now()) => {
         set((state) => {
           if (Object.hasOwn(state.cams, entry.id)) return state;
+          const isSingleton = listCams(entry.root).length <= 1;
+          const restored: Cams =
+            isSingleton && entry.singleSince !== null ? { ...entry, singleSince: now } : entry;
           const nextOrder = [...state.order];
           const insertAt =
             index !== undefined ? Math.max(0, Math.min(index, nextOrder.length)) : nextOrder.length;
-          nextOrder.splice(insertAt, 0, entry.id);
+          nextOrder.splice(insertAt, 0, restored.id);
           return {
-            cams: { ...state.cams, [entry.id]: entry },
+            cams: { ...state.cams, [restored.id]: restored },
             order: nextOrder,
           };
         });
@@ -691,7 +697,9 @@ export const useCamsStore = create<CamsStoreState>()(
       name: "t3code:cams:v1",
       version: 3,
       storage: createJSONStorage(() =>
-        resolveStorage(typeof window !== "undefined" ? window.localStorage : undefined),
+        createSafeCamsStorage(
+          resolveStorage(typeof window !== "undefined" ? window.localStorage : undefined),
+        ),
       ),
       partialize: ({ cams, order }) => ({ cams, order }),
       migrate: migrateCamsState,
@@ -702,3 +710,44 @@ export const useCamsStore = create<CamsStoreState>()(
     },
   ),
 );
+
+let warnedStorageWriteFailure = false;
+
+export function __resetCamsStorageWarningForTests() {
+  warnedStorageWriteFailure = false;
+}
+
+export function createSafeCamsStorage(inner: StateStorage): StateStorage {
+  const notifyFailure = () => {
+    if (warnedStorageWriteFailure) return;
+    warnedStorageWriteFailure = true;
+    toastManager.add({
+      type: "warning",
+      title: m(msg("Could not save Cams layout")),
+      description: m(msg("Browser storage is full. Changes remain active until reload.")),
+    });
+  };
+  return {
+    getItem: (name) => {
+      try {
+        return inner.getItem(name);
+      } catch {
+        return null;
+      }
+    },
+    setItem: (name, value) => {
+      try {
+        inner.setItem(name, value);
+      } catch {
+        notifyFailure();
+      }
+    },
+    removeItem: (name) => {
+      try {
+        inner.removeItem(name);
+      } catch {
+        notifyFailure();
+      }
+    },
+  };
+}

@@ -54,6 +54,8 @@ export function camThreadLink(
   };
 }
 
+let openCamNavigationGeneration = 0;
+
 export function openCamWithNavigate(
   navigate: (options: ReturnType<typeof camThreadLink>) => unknown,
   camsId: string,
@@ -76,12 +78,14 @@ export function openCamWithNavigate(
     return Promise.resolve();
   }
   const openInCams = isCamsViewportSupported();
-  if (openInCams && resolvedCam && entry.lastFocusedCamId !== resolvedCam.id) {
-    store.focusCam(camsId, resolvedCam.id);
-  }
-  return Promise.resolve(navigate(camThreadLink(targetRef, openInCams ? camsId : null))).then(
-    () => undefined,
-  );
+  const generation = ++openCamNavigationGeneration;
+  return Promise.resolve()
+    .then(() => navigate(camThreadLink(targetRef, openInCams ? camsId : null)))
+    .then(() => {
+      if (openInCams && resolvedCam && generation === openCamNavigationGeneration) {
+        useCamsStore.getState().focusCam(camsId, resolvedCam.id);
+      }
+    });
 }
 
 export function useOpenCam(): (camsId: string, camId?: string) => Promise<void> {

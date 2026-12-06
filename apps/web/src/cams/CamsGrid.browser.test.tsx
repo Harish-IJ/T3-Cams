@@ -41,6 +41,12 @@ vi.mock("../components/ChatView", () => ({
 }));
 
 vi.mock("../state/entities", () => ({
+  readThreadShell: (ref: ScopedThreadRef) => ({
+    id: ref.threadId,
+    environmentId: ref.environmentId,
+    projectId: ProjectId.make("proj-1"),
+    title: mocks.titles.get(ref.threadId) ?? ref.threadId,
+  }),
   useQuietThreadShell: (ref: ScopedThreadRef | null) => {
     if (!ref) return null;
     const title = mocks.titles.get(ref.threadId) ?? ref.threadId;
@@ -305,6 +311,12 @@ describe("CamsGrid", () => {
     );
 
     expect(screen.container.querySelectorAll("[data-cam-cell]")).toHaveLength(2);
+    const stubChatABefore = screen.container.querySelector('[data-testid="stub-chat-thread-A"]');
+    const stubChatBBefore = screen.container.querySelector('[data-testid="stub-chat-thread-B"]');
+    const scrollABefore = screen.container.querySelector<HTMLElement>(
+      '[data-testid="stub-scroll-thread-A"]',
+    )!;
+    scrollABefore.scrollTop = 120;
 
     // Clicking Maximize on the unfocused cam B maximizes it and navigates to make it primary.
     const headerB = screen.container.querySelector(`[data-cam-header="${camB}"]`)!;
@@ -322,11 +334,26 @@ describe("CamsGrid", () => {
     await screen.rerender(<CamsGrid camsId={camsId} focusedCamId={camB} hostRef={refB} />);
 
     await vi.waitFor(() => {
-      const cells = screen.container.querySelectorAll("[data-cam-cell]");
-      expect(cells).toHaveLength(1);
-      expect(cells[0]?.getAttribute("data-cam-cell")).toBe(camB);
-      expect(cells[0]?.getAttribute("data-cam-focused")).toBe("true");
+      const visibleCells = screen.container.querySelectorAll(
+        '[data-cam-cell][data-cam-hidden="false"]',
+      );
+      expect(visibleCells).toHaveLength(1);
+      expect(visibleCells[0]?.getAttribute("data-cam-cell")).toBe(camB);
+      expect(visibleCells[0]?.getAttribute("data-cam-focused")).toBe("true");
+      expect(
+        screen.container
+          .querySelector(`[data-cam-cell="${camA}"]`)
+          ?.getAttribute("data-cam-hidden"),
+      ).toBe("true");
     });
+
+    // Both ChatView instances stay mounted (no remount across maximize).
+    expect(screen.container.querySelector('[data-testid="stub-chat-thread-A"]')).toBe(
+      stubChatABefore,
+    );
+    expect(screen.container.querySelector('[data-testid="stub-chat-thread-B"]')).toBe(
+      stubChatBBefore,
+    );
 
     const maximizedWidth = screen.container
       .querySelector(`[data-cam-cell="${camB}"]`)!
@@ -339,8 +366,14 @@ describe("CamsGrid", () => {
     await userEvent.click(restoreBtn);
 
     await vi.waitFor(() => {
-      expect(screen.container.querySelectorAll("[data-cam-cell]")).toHaveLength(2);
+      expect(
+        screen.container.querySelectorAll('[data-cam-cell][data-cam-hidden="false"]'),
+      ).toHaveLength(2);
     });
+    expect(screen.container.querySelector('[data-testid="stub-chat-thread-A"]')).toBe(
+      stubChatABefore,
+    );
+    expect(scrollABefore.scrollTop).toBe(120);
   });
 
   it("displays EmptyCam when clicking an empty cam tab in narrow mode", async () => {
@@ -470,6 +503,37 @@ describe("CamsGrid", () => {
       if (root.children[1]?.kind === "cam") {
         expect(root.children[1].id).toBe(camA);
       }
+    });
+  });
+
+  it("rearranges cams via the keyboard-accessible header move menu", async () => {
+    await setup();
+    const store = useCamsStore.getState();
+    const { camsId, camId: camA } = store.createCams(refA, "Pair", 1_000);
+    const { camId: camB } = store.addCam(
+      camsId,
+      { threadRef: refB, nextTo: camA, side: "right" },
+      2_000,
+    );
+
+    await using screen = await render(
+      <CamsGrid camsId={camsId} focusedCamId={camA} hostRef={refA} />,
+      { container: makeSizedContainer(1000) },
+    );
+
+    const moveTriggerA = screen.container.querySelector<HTMLButtonElement>(
+      `[data-cam-move-trigger="${camA}"]`,
+    )!;
+    await userEvent.click(moveTriggerA);
+
+    const moveRightItem = await page.getByRole("menuitem", { name: "Move to right" }).element();
+    await userEvent.click(moveRightItem);
+
+    await vi.waitFor(() => {
+      expect(listCams(useCamsStore.getState().cams[camsId]!.root).map((c) => c.id)).toEqual([
+        camB,
+        camA,
+      ]);
     });
   });
 });

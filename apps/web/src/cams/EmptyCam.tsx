@@ -8,19 +8,31 @@ import {
   DEFAULT_SERVER_SETTINGS,
   type EnvironmentId,
   type ScopedThreadRef,
+  type T3ProjectFile,
   type ThreadId,
 } from "@t3tools/contracts";
-import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
+import { resolveNewThreadEnvMode, resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import { T, useGT } from "gt-react";
 import { PlusIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 import { Button } from "../components/ui/button";
+import { toastManager } from "../components/ui/toast";
+import { markPromotedDraftThreadByRef, useComposerDraftStore } from "../composerDraftStore";
 import { useHandleNewThread } from "../hooks/useHandleNewThread";
-import { newThreadId } from "../lib/utils";
+import { resolveNewDraftStartFromOrigin } from "../lib/chatThreadActions";
+import { peekT3ProjectFile, readT3ProjectFile } from "../lib/t3ProjectFileDefaults";
+import { newDraftId, newThreadId } from "../lib/utils";
 import { resolveProjectDefaultProviderModelSelection } from "../providerInstances";
 import { appAtomRegistry } from "../rpc/atomRegistry";
-import { useProject, useQuietThreadShell, useVisibleThreadShells } from "../state/entities";
+import {
+  readThreadShells,
+  useProject,
+  useQuietThreadShell,
+  useVisibleThreadShells,
+} from "../state/entities";
+import { readUnloadedThreadCount } from "../state/olderSettledShelf";
+import { environmentSummaries } from "../state/presentation";
 import { environmentServerConfigsAtom } from "../state/server";
 import { useEnvironmentScopeDenied } from "../state/session";
 import { threadEnvironment } from "../state/threads";
@@ -32,15 +44,26 @@ import { useCamsStore } from "./camsStore";
 import { listCams } from "./camsTree";
 
 const MAX_RECENT_THREADS = 8;
-const THREAD_SHELL_WAIT_TIMEOUT_MS = 2_000;
+const THREAD_SHELL_WAIT_TIMEOUT_MS = 10_000;
+
+function isCamStillEmpty(camsId: string, camId: string): boolean {
+  const latestCams = useCamsStore.getState().cams[camsId];
+  return (
+    latestCams !== undefined &&
+    listCams(latestCams.root).some(
+      (candidate) => candidate.id === camId && candidate.threadRef === null,
+    )
+  );
+}
 
 function waitForThreadShell(
   environmentId: EnvironmentId,
   threadId: ThreadId,
   sequence: number,
-  signal: AbortSignal,
+  camsId: string,
+  camId: string,
 ): Promise<boolean> {
-  if (signal.aborted) {
+  if (!isCamStillEmpty(camsId, camId)) {
     return Promise.resolve(false);
   }
   const snapshotAtom = threadEnvironment.snapshotAtom(environmentId);
@@ -57,14 +80,17 @@ function waitForThreadShell(
     const finish = (ready: boolean) => {
       if (settled) return;
       settled = true;
-      unsubscribe();
-      signal.removeEventListener("abort", onAbort);
+      unsubscribeSnapshot();
+      unsubscribeCams();
       window.clearTimeout(timer);
       resolve(ready);
     };
-    const onAbort = () => finish(false);
-    signal.addEventListener("abort", onAbort, { once: true });
-    const unsubscribe = appAtomRegistry.subscribe(snapshotAtom, (snapshot) => {
+    const unsubscribeCams = useCamsStore.subscribe(() => {
+      if (!isCamStillEmpty(camsId, camId)) {
+        finish(false);
+      }
+    });
+    const unsubscribeSnapshot = appAtomRegistry.subscribe(snapshotAtom, (snapshot) => {
       if (
         snapshot !== null &&
         (snapshot.snapshotSequence >= sequence ||
@@ -73,7 +99,7 @@ function waitForThreadShell(
         finish(true);
       }
     });
-    const timer = window.setTimeout(() => finish(!signal.aborted), THREAD_SHELL_WAIT_TIMEOUT_MS);
+    const timer = window.setTimeout(() => finish(false), THREAD_SHELL_WAIT_TIMEOUT_MS);
   });
 }
 
@@ -86,6 +112,7 @@ export interface EmptyCamProps {
 export function EmptyCam({ camsId, camId, focusedThreadRef }: EmptyCamProps) {
   const gt = useGT();
   const [creating, setCreating] = useState(false);
+  const mountedRef = useRef(true);
   const createAbortRef = useRef<AbortController | null>(null);
   const openCam = useOpenCam();
   const visibleThreads = useVisibleThreadShells();
@@ -95,9 +122,11 @@ export function EmptyCam({ camsId, camId, focusedThreadRef }: EmptyCamProps) {
     reportFailure: false,
   });
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- aborts any in-flight thread shell wait if the empty cam unmounts
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- aborts pre-commit creation state on unmount while letting already-committed threads finish assigning
   useEffect(() => {
+    mountedRef.current = true;
     return () => {
+      mountedRef.current = false;
       createAbortRef.current?.abort();
     };
   }, []);
@@ -154,46 +183,133 @@ export function EmptyCam({ camsId, camId, focusedThreadRef }: EmptyCamProps) {
       ) ??
       null;
 
-    if (modelSelection !== null) {
-      const threadId = newThreadId();
-      const result = await createServerThread({
-        environmentId: targetProjectRef.environmentId,
-        input: {
-          threadId,
-          projectId: targetProjectRef.projectId,
-          title: gt`New thread`,
-          modelSelection,
-          runtimeMode:
-            focusedShell?.runtimeMode ??
-            projectSettings.settings.defaultRuntimeMode ??
-            DEFAULT_RUNTIME_MODE,
-          interactionMode: focusedShell?.interactionMode ?? DEFAULT_INTERACTION_MODE,
-          branch: null,
-          worktreePath: null,
-        },
-      });
-      if (result._tag === "Success") {
-        const stillActive = await waitForThreadShell(
-          targetProjectRef.environmentId,
-          threadId,
-          result.value.sequence,
-          controller.signal,
-        );
-        if (!stillActive || controller.signal.aborted) return;
-        const latestCams = useCamsStore.getState().cams[camsId];
-        const stillEmpty =
-          latestCams !== undefined &&
-          listCams(latestCams.root).some(
-            (candidate) => candidate.id === camId && candidate.threadRef === null,
-          );
-        if (!stillEmpty) return;
-        assignThread(scopeThreadRef(targetProjectRef.environmentId, threadId));
-        return;
-      }
+    if (modelSelection === null) {
+      if (controller.signal.aborted) return;
+      await handleNewThread(targetProjectRef);
+      return;
     }
 
+    let projectFile: T3ProjectFile | null = null;
+    if (
+      targetProject !== null &&
+      projectSettings.settings.defaultThreadEnvMode === null &&
+      appAtomRegistry
+        .get(environmentSummaries.connectedEnvironmentIdsAtom)
+        .includes(targetProject.environmentId)
+    ) {
+      const cached = peekT3ProjectFile(targetProject.environmentId, targetProject.workspaceRoot);
+      projectFile =
+        cached !== undefined
+          ? cached
+          : await readT3ProjectFile(targetProject.environmentId, targetProject.workspaceRoot);
+    }
     if (controller.signal.aborted) return;
-    await handleNewThread(targetProjectRef);
+
+    const effectiveProjectSettings = resolveProjectSettings(
+      serverSettings,
+      targetProject?.id ?? targetProjectRef.projectId,
+      targetProject,
+      projectFile,
+    );
+    const initialEnvMode = resolveNewThreadEnvMode({
+      projectSettings: effectiveProjectSettings,
+      workspaceRoot: targetProject?.workspaceRoot ?? null,
+      newProjectsRoot: serverConfig?.newProjectsRoot,
+      projectHasThreads:
+        readThreadShells().some(
+          (thread) =>
+            thread.environmentId === targetProjectRef.environmentId &&
+            thread.projectId === targetProjectRef.projectId,
+        ) ||
+        readUnloadedThreadCount(
+          [{ environmentId: targetProjectRef.environmentId, id: targetProjectRef.projectId }],
+          [],
+        ) > 0,
+    });
+    const startFromOrigin = resolveNewDraftStartFromOrigin({
+      envMode: initialEnvMode,
+      newWorktreesStartFromOrigin: effectiveProjectSettings.settings.newWorktreesStartFromOrigin,
+    });
+    const runtimeMode =
+      focusedShell?.runtimeMode ??
+      effectiveProjectSettings.settings.defaultRuntimeMode ??
+      DEFAULT_RUNTIME_MODE;
+    const interactionMode = focusedShell?.interactionMode ?? DEFAULT_INTERACTION_MODE;
+
+    const threadId = newThreadId();
+    const result = await createServerThread({
+      environmentId: targetProjectRef.environmentId,
+      input: {
+        threadId,
+        projectId: targetProjectRef.projectId,
+        title: gt`New thread`,
+        modelSelection,
+        runtimeMode,
+        interactionMode,
+        branch: null,
+        worktreePath: null,
+      },
+    });
+    if (result._tag !== "Success") {
+      if (mountedRef.current) {
+        toastManager.add({
+          type: "error",
+          title: gt`Could not create thread`,
+          description: gt`Try again or pick an existing thread.`,
+        });
+      }
+      return;
+    }
+
+    const threadRef = scopeThreadRef(targetProjectRef.environmentId, threadId);
+    if (initialEnvMode === "worktree") {
+      const draftId = newDraftId();
+      useComposerDraftStore
+        .getState()
+        .setLogicalProjectDraftThreadId(
+          `cams:${scopedThreadKey(threadRef)}`,
+          targetProjectRef,
+          draftId,
+          {
+            threadId,
+            createdAt: new Date().toISOString(),
+            branch: null,
+            worktreePath: null,
+            envMode: "worktree",
+            startFromOrigin,
+            runtimeMode,
+            interactionMode,
+          },
+        );
+      markPromotedDraftThreadByRef(threadRef);
+    }
+
+    // Once created on the server, keep waiting even if the narrow tab unmounts EmptyCam,
+    // stopping only if the cam is deleted/filled or the shell wait times out.
+    const shellReady = await waitForThreadShell(
+      targetProjectRef.environmentId,
+      threadId,
+      result.value.sequence,
+      camsId,
+      camId,
+    );
+    if (!shellReady) {
+      if (mountedRef.current && isCamStillEmpty(camsId, camId)) {
+        toastManager.add({
+          type: "warning",
+          title: gt`Thread is still syncing`,
+          description: gt`Pick it from recent threads once it appears.`,
+        });
+      }
+      return;
+    }
+    if (!isCamStillEmpty(camsId, camId)) return;
+
+    if (mountedRef.current) {
+      assignThreadToCam({ camsId, camId, threadRef, openCam });
+    } else {
+      useCamsStore.getState().setCamThread(camsId, camId, threadRef);
+    }
   };
 
   const handleCreateNewThread = () => {
@@ -205,7 +321,9 @@ export function EmptyCam({ camsId, camId, focusedThreadRef }: EmptyCamProps) {
     void runCreateNewThread(controller).finally(() => {
       if (createAbortRef.current === controller) {
         createAbortRef.current = null;
-        setCreating(false);
+        if (mountedRef.current) {
+          setCreating(false);
+        }
       }
     });
   };

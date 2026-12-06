@@ -792,6 +792,9 @@ export default function ChatView(props: ChatViewProps) {
     citation: AssistantCitation,
     sourceAnchor: AssistantCitationSourceAnchor,
   ) => {
+    if (parentPanel?.citeAssistantText) {
+      return parentPanel.citeAssistantText(citation, sourceAnchor);
+    }
     const inserted = composerRef.current?.citeAssistantText(citation, sourceAnchor) ?? false;
     if (!inserted) {
       toastManager.add({
@@ -804,6 +807,9 @@ export default function ChatView(props: ChatViewProps) {
   };
   const citeAssistantTextStable = useStableCallback(citeAssistantText);
   const replyToResponseStable = useStableCallback((response: ResponseContextRecord) => {
+    if (parentPanel?.replyToResponse) {
+      return parentPanel.replyToResponse(response);
+    }
     const accepted = composerRef.current?.replyToResponse(response) ?? false;
     if (!accepted) {
       toastManager.add({
@@ -814,6 +820,66 @@ export default function ChatView(props: ChatViewProps) {
     }
     return accepted;
   });
+  const pendingCamComposerActionRef = useRef<
+    | {
+        readonly targetThreadKey: string;
+        readonly kind: "cite";
+        readonly citation: AssistantCitation;
+        readonly sourceAnchor: AssistantCitationSourceAnchor;
+      }
+    | {
+        readonly targetThreadKey: string;
+        readonly kind: "reply";
+        readonly response: ResponseContextRecord;
+      }
+    | null
+  >(null);
+  const citeFromCamStable = useStableCallback(
+    (
+      sourceThreadRef: ScopedThreadRef,
+      citation: AssistantCitation,
+      sourceAnchor: AssistantCitationSourceAnchor,
+    ) => {
+      const targetThreadKey = scopedThreadKey(sourceThreadRef);
+      if (targetThreadKey === routeThreadKey) {
+        return citeAssistantTextStable(citation, sourceAnchor);
+      }
+      pendingCamComposerActionRef.current = {
+        targetThreadKey,
+        kind: "cite",
+        citation,
+        sourceAnchor,
+      };
+      return true;
+    },
+  );
+  const replyFromCamStable = useStableCallback(
+    (sourceThreadRef: ScopedThreadRef, response: ResponseContextRecord) => {
+      const targetThreadKey = scopedThreadKey(sourceThreadRef);
+      if (targetThreadKey === routeThreadKey) {
+        return replyToResponseStable(response);
+      }
+      pendingCamComposerActionRef.current = {
+        targetThreadKey,
+        kind: "reply",
+        response,
+      };
+      return true;
+    },
+  );
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- flushes a queued citation or reply once the shared composer focuses the source cam thread
+  useEffect(() => {
+    const action = pendingCamComposerActionRef.current;
+    if (action === null || action.targetThreadKey !== routeThreadKey) {
+      return;
+    }
+    pendingCamComposerActionRef.current = null;
+    if (action.kind === "cite") {
+      citeAssistantTextStable(action.citation, action.sourceAnchor);
+    } else {
+      replyToResponseStable(action.response);
+    }
+  }, [citeAssistantTextStable, replyToResponseStable, routeThreadKey]);
   const [isWorkspaceFileDragActive, setIsWorkspaceFileDragActive] = useState(false);
   const [optimisticBlobPreviews] = useState(createOptimisticBlobPreviews);
   const [heldOptimisticUserMessages, setHeldOptimisticUserMessages] = useState(() =>
@@ -3199,9 +3265,13 @@ export default function ChatView(props: ChatViewProps) {
       if (activeThread) setThreadError(activeThread.id, message);
     },
   });
-  // An embedded thread's commands run in its host's terminal, which is the host's checkout.
+  // An embedded thread's commands run in its host's terminal, which belongs to the host's environment, project, and checkout.
   const runsOutsideHostCheckout =
-    embedded && (activeThread?.worktreePath ?? null) !== (panelHostShell?.worktreePath ?? null);
+    embedded &&
+    (panelHostShell === null ||
+      activeThread?.environmentId !== panelHostShell.environmentId ||
+      activeThread?.projectId !== panelHostShell.projectId ||
+      (activeThread?.worktreePath ?? null) !== (panelHostShell.worktreePath ?? null));
   // A maximized panel covers the terminal drawer the command runs in.
   const runSideChatShellCommandStable = useStableCallback((command: string) => {
     if (activeThreadRef) useRightPanelStore.getState().setMaximized(activeThreadRef, false);
@@ -3940,15 +4010,22 @@ export default function ChatView(props: ChatViewProps) {
           >
             {camsFrame ? null : <ThreadFind onClose={focusComposerStable} />}
             {!camsFrame && isWorkspaceFileDragActive ? <WorkspaceFileDropOverlay /> : null}
-            {camsFrame ? null : (
+            {!camsFrame || localServerError !== null ? (
               <ChatBannerLane
                 environmentId={activeThread.environmentId}
-                providerStatus={visibleProviderStatus}
-                providerStatusDismissalKey={providerStatusDismissalKey}
+                providerStatus={camsFrame ? null : visibleProviderStatus}
+                providerStatusDismissalKey={camsFrame ? null : providerStatusDismissalKey}
                 onOpenProviderSetup={openProviderSetupStable}
                 threadId={activeThread.id}
                 threadError={
-                  workspaceError && threadErrorIsServerRuntimeError ? null : timelineThreadError
+                  camsFrame
+                    ? localServerError !== null &&
+                      !(workspaceError && threadErrorIsServerRuntimeError)
+                      ? timelineThreadError
+                      : null
+                    : workspaceError && threadErrorIsServerRuntimeError
+                      ? null
+                      : timelineThreadError
                 }
                 threadErrorClass={
                   threadErrorIsServerRuntimeError ? (serverRuntime?.lastErrorClass ?? null) : null
@@ -3960,11 +4037,13 @@ export default function ChatView(props: ChatViewProps) {
                 setThreadError={setThreadError}
                 setThreadErrorBannerDismissTick={setThreadErrorBannerDismissTick}
               />
-            )}
+            ) : null}
             {camsFrame
               ? camsFrame.renderGrid({
                   openToolDiff: onOpenToolDiffStable,
                   runShellCommand: runSideChatShellCommandStable,
+                  citeAssistantText: citeFromCamStable,
+                  replyToResponse: replyFromCamStable,
                   composerOverlayHeightPx: composerReservedHeight,
                 })
               : timelineRegion}

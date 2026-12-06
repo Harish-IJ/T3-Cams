@@ -16,6 +16,7 @@ const FOCUSED_DONE_LINGER_MS = 1_800;
 interface CompletionTracker {
   readonly threadKey: string | null;
   readonly prevCompletedAt: string | null;
+  readonly pendingCompletedAt: string | null;
   readonly liveCompletedAt: string | null;
   readonly ringing: boolean;
   readonly ringNonce: number;
@@ -68,6 +69,7 @@ export function CamStatusIndicator({
   const [tracker, setTracker] = useState<CompletionTracker>(() => ({
     threadKey,
     prevCompletedAt: completedAt,
+    pendingCompletedAt: null,
     liveCompletedAt: null,
     ringing: false,
     ringNonce: 0,
@@ -80,6 +82,7 @@ export function CamStatusIndicator({
     active = {
       threadKey,
       prevCompletedAt: completedAt,
+      pendingCompletedAt: null,
       liveCompletedAt: null,
       ringing: false,
       ringNonce: 0,
@@ -93,13 +96,31 @@ export function CamStatusIndicator({
       next = {
         ...next,
         prevCompletedAt: completedAt,
+        pendingCompletedAt: isWorking ? completedAt : null,
         liveCompletedAt: isWorking ? null : completedAt,
         ringing: !isWorking,
         ringNonce: isWorking ? next.ringNonce : next.ringNonce + 1,
         dismissedCompletedAt: null,
       };
-    } else if (completedAt === null && next.prevCompletedAt !== null) {
-      next = { ...next, prevCompletedAt: null };
+    } else if (
+      completedAt === null &&
+      (next.prevCompletedAt !== null || next.pendingCompletedAt !== null)
+    ) {
+      next = { ...next, prevCompletedAt: null, pendingCompletedAt: null };
+    }
+    if (
+      !isWorking &&
+      next.pendingCompletedAt !== null &&
+      next.pendingCompletedAt === completedAt &&
+      next.dismissedCompletedAt !== completedAt
+    ) {
+      next = {
+        ...next,
+        pendingCompletedAt: null,
+        liveCompletedAt: completedAt,
+        ringing: true,
+        ringNonce: next.ringNonce + 1,
+      };
     }
     if (isWorking && (next.liveCompletedAt !== null || next.ringing)) {
       next = { ...next, liveCompletedAt: null, ringing: false };
@@ -109,6 +130,7 @@ export function CamStatusIndicator({
         ? {
             ...next,
             wasFocused: true,
+            pendingCompletedAt: null,
             liveCompletedAt: null,
             ringing: false,
             dismissedCompletedAt: completedAt ?? next.dismissedCompletedAt,

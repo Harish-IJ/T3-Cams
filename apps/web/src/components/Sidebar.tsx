@@ -1513,7 +1513,47 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     setActiveSearchResultIndex((activeSearchResultIndex + step + count) % count);
   };
 
-  const orderedThreadKeysRef = useRef(orderedThreadKeys);
+  const {
+    workingCams,
+    pinnedCams,
+    activeCams,
+    folderCamsByKey,
+    snoozedCams,
+    settledCams,
+    coveredThreadKeys,
+    workingShelfCount,
+    snoozedShelfCount,
+    settledShelfCountDelta,
+  } = partitionSidebarCams({
+    enabled: !isMobile,
+    state: { cams: camsEntries ?? {}, order: camsOrder ?? [] },
+    workingShelfEnabled,
+    workingShelfExpanded,
+    snoozedShelfExpanded,
+    settledShelfExpanded,
+    pinnedThreads,
+    activeThreads,
+    workingThreads,
+    snoozedThreads,
+    renderedSettledThreads,
+    pinnedKeys,
+    activeKeys,
+    snoozedThreadKeys,
+    settledThreadKeys,
+    projectFolders,
+    resolveStatus: (threadRef) => {
+      const shell = threadByKey.get(scopedThreadKey(threadRef)) ?? readThreadShell(threadRef);
+      return shell ? resolveSidebarRowStatus(shell) : null;
+    },
+  });
+  const hasWorkingShelf = workingShelfCount > 0;
+  const displaySettledCount = Math.max(0, settledCount + settledShelfCountDelta);
+  const standaloneOrderedThreadKeys =
+    coveredThreadKeys.size === 0
+      ? orderedThreadKeys
+      : orderedThreadKeys.filter((key) => !coveredThreadKeys.has(key));
+
+  const orderedThreadKeysRef = useRef(standaloneOrderedThreadKeys);
   // Read changing maps/sets through refs so streamed events preserve row callbacks.
   const threadByKeyRef = useRef(threadByKey);
   const settledThreadKeysRef = useRef(settledThreadKeys);
@@ -1528,7 +1568,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   // Search hides them, so they drop out while it is open.
   const listedDraftIds = isSearchingThreads ? EMPTY_DRAFT_IDS : draftIds;
   const draftIdByRowKey = new Map<string, DraftId>(listedDraftIds.map((id) => [`draft:${id}`, id]));
-  const orderedRowKeys = [...draftIdByRowKey.keys(), ...orderedThreadKeys];
+  const orderedRowKeys = [...draftIdByRowKey.keys(), ...standaloneOrderedThreadKeys];
   const routeDraftRowKey = `draft:${routeDraftIdForRows}`;
   const routeRowKey = draftIdByRowKey.has(routeDraftRowKey) ? routeDraftRowKey : routeRowThreadKey;
 
@@ -1934,7 +1974,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- publishes committed list data to refs read by stable drag and sweep callbacks
   useLayoutEffect(() => {
     projectGroupsRef.current = projectGroups;
-    orderedThreadKeysRef.current = orderedThreadKeys;
+    orderedThreadKeysRef.current = standaloneOrderedThreadKeys;
     threadByKeyRef.current = threadByKey;
     settledThreadKeysRef.current = settledThreadKeys;
     snoozedThreadKeysRef.current = snoozedThreadKeys;
@@ -2065,41 +2105,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         event.activatorEvent instanceof PointerEvent ? event.activatorEvent.clientY : null,
     });
   };
-  const {
-    workingCams,
-    pinnedCams,
-    activeCams,
-    folderCamsByKey,
-    snoozedCams,
-    settledCams,
-    coveredThreadKeys,
-    workingShelfCount,
-    snoozedShelfCount,
-    settledShelfCountDelta,
-  } = partitionSidebarCams({
-    enabled: !isMobile,
-    state: { cams: camsEntries ?? {}, order: camsOrder ?? [] },
-    workingShelfEnabled,
-    workingShelfExpanded,
-    snoozedShelfExpanded,
-    settledShelfExpanded,
-    pinnedThreads,
-    activeThreads,
-    workingThreads,
-    snoozedThreads,
-    renderedSettledThreads,
-    pinnedKeys,
-    activeKeys,
-    snoozedThreadKeys,
-    settledThreadKeys,
-    projectFolders,
-    resolveStatus: (threadRef) => {
-      const shell = threadByKey.get(scopedThreadKey(threadRef)) ?? readThreadShell(threadRef);
-      return shell ? resolveSidebarRowStatus(shell) : null;
-    },
-  });
-  const hasWorkingShelf = workingShelfCount > 0;
-  const displaySettledCount = Math.max(0, settledCount + settledShelfCountDelta);
   const hasProjectFolders = projectFolders !== null && projectFolders.length > 0;
   const sidebarListItemsFresh = ((): readonly SidebarListItem[] => {
     const rowsOf = (
@@ -3798,6 +3803,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                       rows: ReadonlyArray<Cams>,
                       options: {
                         readonly keyPrefix: string;
+                        readonly parentRowId?: string;
                         readonly showHeader?: boolean;
                         readonly hasRemainingThreads?: boolean;
                       },
@@ -3809,6 +3815,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           rows={rows}
                           openCamsId={openCams?.id ?? null}
                           focusedThreadKey={routeThreadKey}
+                          parentRowId={options.parentRowId}
                           showHeader={options.showHeader}
                           hasRemainingThreads={options.hasRemainingThreads}
                           threadByKey={threadByKey}
@@ -3817,7 +3824,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           supportsTriage={supportsTriageForEnv}
                           onSettleThread={attemptSettleStable}
                           onSnoozeThread={attemptSnooze}
-                          onThreadContextMenu={handleThreadContextMenu}
+                          onThreadContextMenu={(threadRef, position, source) =>
+                            handleThreadContextMenu(threadRef, position, source, true)
+                          }
                         />,
                       );
                     };
@@ -3870,6 +3879,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           if (!folder.collapsed) {
                             pushCamsRows(folderCams, {
                               keyPrefix: `folder:${folder.group.projectKey}`,
+                              parentRowId: folderRow,
                               hasRemainingThreads: standaloneFolderThreads.length > 0,
                             });
                           }

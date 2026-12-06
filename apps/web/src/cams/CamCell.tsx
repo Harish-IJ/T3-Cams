@@ -9,7 +9,7 @@ import { cn } from "../lib/utils";
 import { CAM_COLOR_STYLES } from "./camColors";
 import { CamEdgeDropZones } from "./CamEdgeDropZones";
 import { CamHeader } from "./CamHeader";
-import type { CamsGridRenderHost } from "./camsFrameContext";
+import { CamsFrameContext, type CamsGridRenderHost } from "./camsFrameContext";
 import { useCamDrag } from "./CamsGrid";
 import { useOpenCam } from "./camsRoute";
 import { useCamsStore } from "./camsStore";
@@ -28,6 +28,7 @@ export interface CamCellProps {
   readonly hostRef: ScopedThreadRef;
   readonly host?: CamsGridRenderHost | undefined;
   readonly allowMaximize?: boolean;
+  readonly hidden?: boolean;
   readonly extraBottomInsetPx?: number;
 }
 
@@ -38,6 +39,7 @@ export function CamCell({
   hostRef,
   host,
   allowMaximize = true,
+  hidden = false,
   extraBottomInsetPx = 0,
 }: CamCellProps) {
   const openCam = useOpenCam();
@@ -78,14 +80,46 @@ export function CamCell({
 
   const parentPanel: SideChatParentPanel = {
     hostRef,
-    openToolDiff: host?.openToolDiff ?? noop,
+    openToolDiff: (target) => {
+      const targetEnvironmentId = target.environmentId ?? cam.threadRef?.environmentId;
+      host?.openToolDiff(
+        targetEnvironmentId !== undefined
+          ? { ...target, environmentId: targetEnvironmentId }
+          : target,
+      );
+    },
     runShellCommand: host?.runShellCommand ?? noop,
+    ...(cam.threadRef !== null && host?.citeAssistantText
+      ? {
+          citeAssistantText: (citation, sourceAnchor) => {
+            const sourceRef = cam.threadRef;
+            if (sourceRef === null || !host.citeAssistantText) return false;
+            if (!focused) {
+              void openCam(camsId, cam.id);
+            }
+            return host.citeAssistantText(sourceRef, citation, sourceAnchor);
+          },
+        }
+      : {}),
+    ...(cam.threadRef !== null && host?.replyToResponse
+      ? {
+          replyToResponse: (response) => {
+            const sourceRef = cam.threadRef;
+            if (sourceRef === null || !host.replyToResponse) return false;
+            if (!focused) {
+              void openCam(camsId, cam.id);
+            }
+            return host.replyToResponse(sourceRef, response);
+          },
+        }
+      : {}),
   };
 
   return (
     <div
       data-cam-cell={cam.id}
       data-cam-focused={focused ? "true" : "false"}
+      data-cam-hidden={hidden ? "true" : "false"}
       data-cam-color={cam.color}
       onPointerDownCapture={handlePointerDownCapture}
       onFocusCapture={handleFocusCapture}
@@ -119,16 +153,18 @@ export function CamCell({
         ) : (
           <div data-cam-chat-pane={cam.threadRef.threadId} className="flex h-full min-h-0 flex-col">
             <BackgroundThreadContext value={!focused}>
-              <ComposerHandleContext value={null}>
-                <ChatView
-                  environmentId={cam.threadRef.environmentId}
-                  threadId={cam.threadRef.threadId}
-                  routeKind="server"
-                  embedded={parentPanel}
-                  hideComposer
-                  extraBottomInsetPx={extraBottomInsetPx}
-                />
-              </ComposerHandleContext>
+              <CamsFrameContext value={null}>
+                <ComposerHandleContext value={null}>
+                  <ChatView
+                    environmentId={cam.threadRef.environmentId}
+                    threadId={cam.threadRef.threadId}
+                    routeKind="server"
+                    embedded={parentPanel}
+                    hideComposer
+                    extraBottomInsetPx={extraBottomInsetPx}
+                  />
+                </ComposerHandleContext>
+              </CamsFrameContext>
             </BackgroundThreadContext>
           </div>
         )}

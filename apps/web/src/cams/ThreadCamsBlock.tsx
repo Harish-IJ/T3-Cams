@@ -1,6 +1,6 @@
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import type { ScopedThreadRef } from "@t3tools/contracts";
-import { useGT } from "gt-react";
+import { part, plural, useGT } from "gt-react";
 import { LayoutGridIcon } from "lucide-react";
 import { useId } from "react";
 
@@ -41,7 +41,13 @@ export function ThreadCamsBlock({ threadRef }: ThreadCamsBlockProps) {
       <div className="flex flex-col gap-0.5">
         {matching.map((entry) => {
           const count = listCams(entry.root).filter((cam) => cam.threadRef !== null).length;
-          const countLabel = count === 1 ? gt`1 cam` : gt`${{ count }} cams`;
+          const countLabel = gt`${plural(
+            { count },
+            {
+              one: part`${{ count }} cam`,
+              other: part`${{ count }} cams`,
+            },
+          )}`;
           return (
             <ThreadDetailsControl
               key={entry.id}

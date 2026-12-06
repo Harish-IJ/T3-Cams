@@ -137,4 +137,44 @@ describe("CamStatusIndicator", () => {
     });
     expect(host?.getAttribute("data-cam-indicator-state")).toBe("idle");
   });
+
+  it("rings on a focused cam when completedAt lands while still working and work stops later", async () => {
+    const initialWorking = makeThread({
+      runtime: { status: "running" } as EnvironmentThreadShell["runtime"],
+    });
+    const completedWhileWorking = makeThread({
+      runtime: { status: "running" } as EnvironmentThreadShell["runtime"],
+      latestRun: {
+        runId: RunId.make("run-3"),
+        status: "completed",
+        requestedAt: "2026-12-06T00:02:30.000Z",
+        startedAt: "2026-12-06T00:02:31.000Z",
+        completedAt: "2026-12-06T00:03:00.000Z",
+        assistantMessageId: null,
+      },
+    });
+    const finished = makeThread({
+      runtime: null,
+      latestRun: completedWhileWorking.latestRun,
+    });
+
+    await using screen = await render(
+      <CamStatusIndicator color="emerald" focused thread={initialWorking} />,
+    );
+    const host = screen.container.querySelector("[data-cam-indicator-state]");
+    expect(host?.getAttribute("data-cam-indicator-state")).toBe("working");
+
+    await screen.rerender(
+      <CamStatusIndicator color="emerald" focused thread={completedWhileWorking} />,
+    );
+    expect(host?.getAttribute("data-cam-indicator-state")).toBe("working");
+
+    await screen.rerender(<CamStatusIndicator color="emerald" focused thread={finished} />);
+    expect(host?.getAttribute("data-cam-indicator-state")).toBe("done");
+    expect(
+      screen.container
+        .querySelector("[data-cam-indicator-bell]")
+        ?.getAttribute("data-cam-indicator-ringing"),
+    ).toBe("true");
+  });
 });

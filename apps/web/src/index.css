@@ -484,6 +484,20 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   );
 }
 
+[data-cams-layout="maximized"] [data-panel][data-cam-panel-state="maximized"] {
+  position: relative !important;
+  z-index: 10 !important;
+  flex: 1 1 100% !important;
+}
+
+[data-cams-layout="maximized"] [data-panel][data-cam-panel-state="hidden"] {
+  position: absolute !important;
+  inset: 0 !important;
+  z-index: 0 !important;
+  visibility: hidden !important;
+  pointer-events: none !important;
+}
+
 @utility surface-glass {
   background: color-mix(in srgb, var(--background) var(--glass-opacity), transparent);
   -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));

@@ -3,7 +3,18 @@ import type { ScopedThreadRef } from "@t3tools/contracts";
 import { backgroundWorkHoldsCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import { useNavigate } from "@tanstack/react-router";
 import { useGT, useMessages } from "gt-react";
-import { CheckIcon, Maximize2Icon, Minimize2Icon, XIcon } from "lucide-react";
+import {
+  ArrowDownIcon,
+  ArrowLeftIcon,
+  ArrowLeftRightIcon,
+  ArrowRightIcon,
+  ArrowUpIcon,
+  CheckIcon,
+  Maximize2Icon,
+  Minimize2Icon,
+  MoveIcon,
+  XIcon,
+} from "lucide-react";
 import { useState, type DragEvent, type MouseEvent } from "react";
 
 import {
@@ -12,18 +23,19 @@ import {
   resolveThreadStatusPill,
 } from "../components/Sidebar.logic";
 import { Button } from "../components/ui/button";
+import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "../components/ui/menu";
 import { Popover, PopoverPopup, PopoverTrigger } from "../components/ui/popover";
 import { SharedTooltipTrigger } from "../components/ui/shared-tooltip";
 import { useMediaQuery } from "../hooks/useMediaQuery";
 import { cn } from "../lib/utils";
-import { useProject, useQuietThreadShell } from "../state/entities";
+import { readThreadShell, useProject, useQuietThreadShell } from "../state/entities";
 import { CAM_COLORS, CAM_COLOR_STYLES, type CamColor } from "./camColors";
 import { closeCamWithNavigation } from "./camsActions";
 import { useCamDrag } from "./CamsGrid";
 import { CamStatusIndicator, resolveCamThreadActivity } from "./CamStatusIndicator";
 import { camThreadLink, useOpenCam } from "./camsRoute";
 import { useCamsStore } from "./camsStore";
-import type { CamLeaf } from "./camsTree";
+import { listCams, type CamLeaf } from "./camsTree";
 
 export interface CamHeaderProps {
   readonly camsId: string;
@@ -49,11 +61,18 @@ export function CamHeader({
   const isCoarsePointer = useMediaQuery({ pointer: "coarse" });
   const { startCamDrag, endCamDrag } = useCamDrag();
   const [colorPickerOpen, setColorPickerOpen] = useState(false);
+  const [moveMenuOpen, setMoveMenuOpen] = useState(false);
 
-  const maximized = useCamsStore((state) => state.cams[camsId]?.maximizedCamId === cam.id);
-  const hasMultipleCams = useCamsStore((state) => state.cams[camsId]?.root.kind === "split");
+  const camsEntry = useCamsStore((state) => state.cams[camsId]);
+  const maximized = camsEntry?.maximizedCamId === cam.id;
+  const hasMultipleCams = camsEntry?.root.kind === "split";
   const canDrag = !isCoarsePointer && !maximized && hasMultipleCams;
+  const canMove = !maximized && hasMultipleCams;
   const canMaximize = allowMaximize && (maximized || (hasMultipleCams && cam.threadRef !== null));
+  const otherCams =
+    canMove && camsEntry
+      ? listCams(camsEntry.root).filter((candidate) => candidate.id !== cam.id)
+      : [];
 
   const thread = useQuietThreadShell(cam.threadRef);
   const project = useProject(
@@ -124,6 +143,7 @@ export function CamHeader({
     endCamDrag();
   };
 
+  const moveLabel = gt`Move cam`;
   const maximizeLabel = maximized ? gt`Restore cam` : gt`Maximize cam`;
   const closeLabel = gt`Close cam`;
 
@@ -132,7 +152,7 @@ export function CamHeader({
       data-cam-header={cam.id}
       data-cam-focused={focused ? "true" : "false"}
       data-cam-color={cam.color}
-      draggable={canDrag && !colorPickerOpen}
+      draggable={canDrag && !colorPickerOpen && !moveMenuOpen}
       onClick={handleHeaderClick}
       onDragStart={handleDragStart}
       onDragEnd={handleDragEnd}
@@ -210,6 +230,66 @@ export function CamHeader({
       </div>
 
       <div className="flex shrink-0 items-center gap-0.5">
+        {canMove ? (
+          <Menu open={moveMenuOpen} onOpenChange={setMoveMenuOpen}>
+            <MenuTrigger
+              render={
+                <Button
+                  variant="ghost-muted"
+                  size="icon-micro"
+                  aria-label={moveLabel}
+                  data-cam-move-trigger={cam.id}
+                >
+                  <MoveIcon />
+                </Button>
+              }
+            />
+            <MenuPopup align="end" side="bottom">
+              <MenuItem
+                onClick={() => useCamsStore.getState().moveCamToEdge(camsId, cam.id, "left")}
+              >
+                <ArrowLeftIcon />
+                {gt`Move to left`}
+              </MenuItem>
+              <MenuItem
+                onClick={() => useCamsStore.getState().moveCamToEdge(camsId, cam.id, "right")}
+              >
+                <ArrowRightIcon />
+                {gt`Move to right`}
+              </MenuItem>
+              <MenuItem
+                onClick={() => useCamsStore.getState().moveCamToEdge(camsId, cam.id, "top")}
+              >
+                <ArrowUpIcon />
+                {gt`Move to top`}
+              </MenuItem>
+              <MenuItem
+                onClick={() => useCamsStore.getState().moveCamToEdge(camsId, cam.id, "bottom")}
+              >
+                <ArrowDownIcon />
+                {gt`Move to bottom`}
+              </MenuItem>
+              {otherCams.length > 0 ? <MenuSeparator /> : null}
+              {otherCams.map((other) => {
+                const otherTitle =
+                  other.threadRef === null
+                    ? gt`Empty cam`
+                    : (readThreadShell(other.threadRef)?.title ?? other.threadRef.threadId);
+                return (
+                  <MenuItem
+                    key={other.id}
+                    onClick={() =>
+                      useCamsStore.getState().moveCam(camsId, cam.id, other.id, "center")
+                    }
+                  >
+                    <ArrowLeftRightIcon />
+                    {gt`Swap with ${{ target: otherTitle }}`}
+                  </MenuItem>
+                );
+              })}
+            </MenuPopup>
+          </Menu>
+        ) : null}
         {canMaximize ? (
           <SharedTooltipTrigger
             render={

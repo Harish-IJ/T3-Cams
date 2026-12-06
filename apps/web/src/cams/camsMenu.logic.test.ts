@@ -300,5 +300,61 @@ describe("camsMenu.logic", () => {
     expect(desktopFolders.coveredThreadKeys.has(scopedThreadKey(threadA))).toBe(true);
     expect(desktopFolders.coveredThreadKeys.has(scopedThreadKey(threadB))).toBe(true);
     expect(desktopFolders.snoozedShelfCount).toBe(1);
+
+    // When both folders are expanded (even if non-anchor folder proj-2 comes first), Cams stays in anchor folder proj-1.
+    const bothExpanded = partitionSidebarCams({
+      enabled: true,
+      state,
+      workingShelfEnabled: false,
+      workingShelfExpanded: true,
+      snoozedShelfExpanded: true,
+      settledShelfExpanded: true,
+      pinnedThreads: [],
+      activeThreads: [shell(threadA), shell(threadB)],
+      workingThreads: [],
+      snoozedThreads: [],
+      renderedSettledThreads: [],
+      pinnedKeys: [],
+      activeKeys: [scopedThreadKey(threadA), scopedThreadKey(threadB)],
+      snoozedThreadKeys: new Set(),
+      settledThreadKeys: new Set(),
+      projectFolders: [
+        { group: { projectKey: "proj-2" }, collapsed: false, threads: [shell(threadB)] },
+        { group: { projectKey: "proj-1" }, collapsed: false, threads: [shell(threadA)] },
+      ],
+      resolveStatus: () => "ready",
+    });
+    expect(bothExpanded.folderCamsByKey.get("proj-2")).toBeUndefined();
+    expect(bothExpanded.folderCamsByKey.get("proj-1")?.map((c) => c.id)).toEqual([camsId]);
+
+    // Collapsed Snoozed / Settled shelves: keep accurate badge counts over settledThreadKeys while
+    // leaving collapsed-shelf threads uncovered so routeThreadOnly remains visible.
+    const collapsedShelves = partitionSidebarCams({
+      enabled: true,
+      state,
+      workingShelfEnabled: false,
+      workingShelfExpanded: false,
+      snoozedShelfExpanded: false,
+      settledShelfExpanded: false,
+      pinnedThreads: [],
+      activeThreads: [],
+      workingThreads: [],
+      snoozedThreads: [],
+      renderedSettledThreads: [shell(threadA)],
+      pinnedKeys: [],
+      activeKeys: [],
+      snoozedThreadKeys: new Set(),
+      settledThreadKeys: new Set([
+        scopedThreadKey(threadA),
+        scopedThreadKey(threadB),
+        scopedThreadKey(threadC),
+      ]),
+      projectFolders: null,
+      resolveStatus: () => "ready",
+    });
+    expect(collapsedShelves.settledCams).toEqual([]);
+    expect(collapsedShelves.coveredThreadKeys.has(scopedThreadKey(threadA))).toBe(false);
+    // 3 loaded settled threads (A, B in 1 Cams + standalone C) -> delta = 1 - 2 = -1 -> display count 2.
+    expect(collapsedShelves.settledShelfCountDelta).toBe(-1);
   });
 });

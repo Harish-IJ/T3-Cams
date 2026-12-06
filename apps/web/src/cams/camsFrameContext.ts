@@ -1,10 +1,21 @@
+import type { AssistantCitation, ResponseContextRecord, ScopedThreadRef } from "@t3tools/contracts";
 import { createContext, type ReactNode } from "react";
 
+import type { AssistantCitationSourceAnchor } from "../lib/assistantTextSelection";
 import type { SideChatParentPanel } from "../lib/sideChatPane";
 
 export interface CamsGridRenderHost {
   readonly openToolDiff: SideChatParentPanel["openToolDiff"];
   readonly runShellCommand: SideChatParentPanel["runShellCommand"];
+  readonly citeAssistantText?: (
+    sourceThreadRef: ScopedThreadRef,
+    citation: AssistantCitation,
+    sourceAnchor: AssistantCitationSourceAnchor,
+  ) => boolean;
+  readonly replyToResponse?: (
+    sourceThreadRef: ScopedThreadRef,
+    response: ResponseContextRecord,
+  ) => boolean;
   readonly composerOverlayHeightPx: number;
 }
 

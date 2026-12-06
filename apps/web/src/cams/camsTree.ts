@@ -324,7 +324,10 @@ export function setSplitSizes(
     return root;
   }
   if (root.id === splitId) {
-    if (sizes.length !== root.children.length) {
+    if (
+      sizes.length !== root.children.length ||
+      !sizes.every((size) => Number.isFinite(size) && size > 0)
+    ) {
       return root;
     }
     const normalized = normalizeSizes(sizes);

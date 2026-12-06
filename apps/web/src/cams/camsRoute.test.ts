@@ -1,8 +1,8 @@
 import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { type EnvironmentId, ThreadId } from "@t3tools/contracts";
-import { beforeEach, describe, expect, it } from "vite-plus/test";
+import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { parseCamsSearch, resolveOpenCams } from "./camsRoute";
+import { openCamWithNavigate, parseCamsSearch, resolveOpenCams } from "./camsRoute";
 import { useCamsStore } from "./camsStore";
 
 const refA = scopeThreadRef("env-1" as EnvironmentId, ThreadId.make("thread-A"));
@@ -60,5 +60,28 @@ describe("resolveOpenCams", () => {
       cams,
       focusedCamId: camB,
     });
+  });
+});
+
+describe("openCamWithNavigate", () => {
+  it("updates focus only after navigation resolves and leaves focus/maximize intact if navigation rejects", async () => {
+    const store = useCamsStore.getState();
+    const { camsId, camId: camA } = store.createCams(refA, "Pair", 1_000);
+    const { camId: camB } = store.addCam(
+      camsId,
+      { threadRef: refB, nextTo: camA, side: "right" },
+      2_000,
+    );
+    store.toggleCamMaximized(camsId, camA);
+
+    const failingNavigate = vi.fn(() => Promise.reject(new Error("blocked")));
+    await expect(openCamWithNavigate(failingNavigate, camsId, camB)).rejects.toThrow("blocked");
+    expect(useCamsStore.getState().cams[camsId]?.lastFocusedCamId).toBe(camA);
+    expect(useCamsStore.getState().cams[camsId]?.maximizedCamId).toBe(camA);
+
+    const okNavigate = vi.fn(() => Promise.resolve());
+    await openCamWithNavigate(okNavigate, camsId, camB);
+    expect(useCamsStore.getState().cams[camsId]?.lastFocusedCamId).toBe(camB);
+    expect(useCamsStore.getState().cams[camsId]?.maximizedCamId).toBeNull();
   });
 });

@@ -82,6 +82,13 @@ function maxHorizontalColumns(node: CamNode): number {
   return widest;
 }
 
+function nodeContainsCam(node: CamNode, camId: string): boolean {
+  if (node.kind === "cam") {
+    return node.id === camId;
+  }
+  return node.children.some((child) => nodeContainsCam(child, camId));
+}
+
 function isBottomEdgeCam(rect: { readonly y: number; readonly h: number } | undefined): boolean {
   return rect !== undefined && rect.y + rect.h >= 1 - 1e-6;
 }
@@ -233,23 +240,12 @@ export function CamsGrid({ camsId, focusedCamId, hostRef, host }: CamsGridProps)
               />
             </div>
           </>
-        ) : maximizedCam ? (
-          <div className="flex h-full min-h-0 flex-1 flex-col">
-            <CamCell
-              camsId={camsId}
-              cam={maximizedCam}
-              focused={maximizedCam.id === focusedCamId}
-              hostRef={hostRef}
-              host={host}
-              allowMaximize
-              extraBottomInsetPx={bottomOverlayInsetPx}
-            />
-          </div>
         ) : (
           <CamsSplitNode
             camsId={camsId}
             node={camsEntry.root}
             focusedCamId={focusedCamId}
+            maximizedCamId={maximizedCam?.id ?? null}
             hostRef={hostRef}
             host={host}
             rects={rects}
@@ -395,23 +391,28 @@ function CamsSplitNode({
   camsId,
   node,
   focusedCamId,
+  maximizedCamId,
   hostRef,
   host,
   rects,
   containerWidth,
   bottomOverlayInsetPx,
+  hidden = false,
 }: {
   readonly camsId: string;
   readonly node: CamNode;
   readonly focusedCamId: string;
+  readonly maximizedCamId: string | null;
   readonly hostRef: ScopedThreadRef;
   readonly host?: CamsGridRenderHost | undefined;
   readonly rects: ReadonlyMap<string, { readonly y: number; readonly h: number }>;
   readonly containerWidth: number;
   readonly bottomOverlayInsetPx: number;
+  readonly hidden?: boolean;
 }) {
   if (node.kind === "cam") {
     const isFocused = node.id === focusedCamId;
+    const isMaximizedSelf = maximizedCamId === node.id;
     return (
       <CamCell
         camsId={camsId}
@@ -420,7 +421,10 @@ function CamsSplitNode({
         hostRef={hostRef}
         host={host}
         allowMaximize
-        extraBottomInsetPx={isBottomEdgeCam(rects.get(node.id)) ? bottomOverlayInsetPx : 0}
+        hidden={hidden}
+        extraBottomInsetPx={
+          isMaximizedSelf || isBottomEdgeCam(rects.get(node.id)) ? bottomOverlayInsetPx : 0
+        }
       />
     );
   }
@@ -430,11 +434,13 @@ function CamsSplitNode({
       camsId={camsId}
       split={node}
       focusedCamId={focusedCamId}
+      maximizedCamId={maximizedCamId}
       hostRef={hostRef}
       host={host}
       rects={rects}
       containerWidth={containerWidth}
       bottomOverlayInsetPx={bottomOverlayInsetPx}
+      hidden={hidden}
     />
   );
 }
@@ -443,26 +449,31 @@ function CamsSplitGroup({
   camsId,
   split,
   focusedCamId,
+  maximizedCamId,
   hostRef,
   host,
   rects,
   containerWidth,
   bottomOverlayInsetPx,
+  hidden = false,
 }: {
   readonly camsId: string;
   readonly split: CamSplit;
   readonly focusedCamId: string;
+  readonly maximizedCamId: string | null;
   readonly hostRef: ScopedThreadRef;
   readonly host?: CamsGridRenderHost | undefined;
   readonly rects: ReadonlyMap<string, { readonly y: number; readonly h: number }>;
   readonly containerWidth: number;
   readonly bottomOverlayInsetPx: number;
+  readonly hidden?: boolean;
 }) {
   const isRow = split.direction === "row";
   const groupRef = useRef<GroupImperativeHandle | null>(null);
   const lastStructureKeyRef = useRef<string | null>(null);
   const structureKey = split.children.map((child) => child.id).join(",");
   const fallbackSize = 100 / split.children.length;
+  const hasMaximized = maximizedCamId !== null;
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- updates panel sizes imperatively when children change so sibling ChatViews stay mounted
   useLayoutEffect(() => {
@@ -483,7 +494,7 @@ function CamsSplitGroup({
   }, [fallbackSize, split.children, split.sizes, structureKey]);
 
   const handleLayoutChanged = (layout: Layout, meta: LayoutChangedMeta) => {
-    if (!meta.isUserInteraction) {
+    if (!meta.isUserInteraction || hasMaximized) {
       return;
     }
     const source = meta.requestedLayout ?? layout;
@@ -507,10 +518,12 @@ function CamsSplitGroup({
       id={split.id}
       orientation={isRow ? "horizontal" : "vertical"}
       onLayoutChanged={handleLayoutChanged}
-      className="min-h-0 min-w-0 flex-1"
+      className="relative min-h-0 min-w-0 flex-1"
     >
       {split.children.map((child, index) => {
         const defaultPercent = split.sizes[index] ?? fallbackSize;
+        const containsMaximized = !hasMaximized || nodeContainsCam(child, maximizedCamId);
+        const childHidden = hidden || !containsMaximized;
         return (
           <Fragment key={child.id}>
             {index > 0 ? (
@@ -518,6 +531,7 @@ function CamsSplitGroup({
                 className={cn(
                   "group flex shrink-0",
                   isRow ? "w-1 cursor-col-resize" : "h-1 cursor-row-resize",
+                  hasMaximized && "hidden",
                 )}
               >
                 <div className="size-full bg-border/60 transition-colors group-hover:bg-primary/50 group-data-[separator=active]:bg-primary" />
@@ -527,18 +541,29 @@ function CamsSplitGroup({
               id={child.id}
               defaultSize={`${defaultPercent}%`}
               minSize={`${minPanelPercent}%`}
+              data-cam-panel-state={
+                hasMaximized ? (containsMaximized ? "maximized" : "hidden") : undefined
+              }
               className="flex min-h-0 min-w-0 flex-col"
             >
-              <CamsSplitNode
-                camsId={camsId}
-                node={child}
-                focusedCamId={focusedCamId}
-                hostRef={hostRef}
-                host={host}
-                rects={rects}
-                containerWidth={containerWidth}
-                bottomOverlayInsetPx={bottomOverlayInsetPx}
-              />
+              <div
+                aria-hidden={childHidden || undefined}
+                inert={childHidden}
+                className="flex h-full min-h-0 min-w-0 flex-col"
+              >
+                <CamsSplitNode
+                  camsId={camsId}
+                  node={child}
+                  focusedCamId={focusedCamId}
+                  maximizedCamId={maximizedCamId}
+                  hostRef={hostRef}
+                  host={host}
+                  rects={rects}
+                  containerWidth={containerWidth}
+                  bottomOverlayInsetPx={bottomOverlayInsetPx}
+                  hidden={childHidden}
+                />
+              </div>
             </Panel>
           </Fragment>
         );

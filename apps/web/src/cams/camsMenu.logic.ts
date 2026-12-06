@@ -240,6 +240,15 @@ export function partitionSidebarCams(input: {
   const folderCamsByKey = new Map<string, ReadonlyArray<Cams>>();
   const renderedFolderCams: Array<Cams> = [];
   if (input.projectFolders !== null) {
+    const expandedFolderThreadKeys = new Set<string>();
+    for (const folder of input.projectFolders) {
+      if (folder.collapsed || folder.threads.length === 0) continue;
+      for (const thread of folder.threads) {
+        expandedFolderThreadKeys.add(
+          scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id)),
+        );
+      }
+    }
     const claimedFolderCams = new Set<string>(excludedFromActive ?? []);
     for (const folder of input.projectFolders) {
       if (folder.collapsed || folder.threads.length === 0) continue;
@@ -250,11 +259,16 @@ export function partitionSidebarCams(input: {
         const entry = input.state.cams[id];
         if (!entry) continue;
         const anchor = anchorThreadOf(entry, liveSkipAnchorKeys);
+        const anchorKey = anchor !== null ? scopedThreadKey(anchor) : null;
+        // Only fall back to non-anchor leaf threads when the anchor's own folder is not expanded.
+        const anchorInExpandedFolder =
+          anchorKey !== null && expandedFolderThreadKeys.has(anchorKey);
         const matchesFolder =
-          (anchor !== null && folderKeys.has(scopedThreadKey(anchor))) ||
-          listCams(entry.root).some(
-            (cam) => cam.threadRef !== null && folderKeys.has(scopedThreadKey(cam.threadRef)),
-          );
+          (anchorKey !== null && folderKeys.has(anchorKey)) ||
+          (!anchorInExpandedFolder &&
+            listCams(entry.root).some(
+              (cam) => cam.threadRef !== null && folderKeys.has(scopedThreadKey(cam.threadRef)),
+            ));
         if (matchesFolder) {
           claimedFolderCams.add(id);
           rows.push(entry);
@@ -294,16 +308,18 @@ export function partitionSidebarCams(input: {
       ? new Set([...(liveCamsIds ?? []), ...allSnoozedCams.map((entry) => entry.id)])
       : undefined;
   const allSettledCams =
-    input.renderedSettledThreads.length > 0
+    input.settledThreadKeys.size > 0
       ? camsSidebarRows(
           input.state,
-          threadKeysOf(input.renderedSettledThreads),
+          input.settledThreadKeys,
           settledExcludeIds !== undefined ? { excludeIds: settledExcludeIds } : undefined,
         )
       : [];
   const settledCams = input.settledShelfExpanded ? allSettledCams : [];
 
-  const coveredThreadKeys = camsCoveredThreadKeys([
+  // Count ownership covers all shelf groups (even while collapsed), while rendered coverage only
+  // hides standalone rows that are actually replaced by a rendered Cams row in the list.
+  const countCoveredThreadKeys = camsCoveredThreadKeys([
     ...pinnedCams,
     ...activeCams,
     ...renderedFolderCams,
@@ -311,12 +327,22 @@ export function partitionSidebarCams(input: {
     ...allSnoozedCams,
     ...allSettledCams,
   ]);
+  const coveredThreadKeys = camsCoveredThreadKeys([
+    ...pinnedCams,
+    ...activeCams,
+    ...renderedFolderCams,
+    ...workingCams,
+    ...snoozedCams,
+    ...settledCams,
+  ]);
 
   const countStandalone = (threads: ReadonlyArray<EnvironmentThreadShell>): number => {
     let count = 0;
     for (const thread of threads) {
       if (
-        !coveredThreadKeys.has(scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id)))
+        !countCoveredThreadKeys.has(
+          scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id)),
+        )
       ) {
         count += 1;
       }
@@ -326,8 +352,10 @@ export function partitionSidebarCams(input: {
 
   const standaloneWorkingCount = countStandalone(input.workingThreads);
   const standaloneSnoozedCount = countStandalone(input.snoozedThreads);
-  const coveredRenderedSettledCount =
-    input.renderedSettledThreads.length - countStandalone(input.renderedSettledThreads);
+  let coveredSettledCount = 0;
+  for (const key of input.settledThreadKeys) {
+    if (countCoveredThreadKeys.has(key)) coveredSettledCount += 1;
+  }
 
   return {
     allWorkingCams,
@@ -342,6 +370,6 @@ export function partitionSidebarCams(input: {
     coveredThreadKeys,
     workingShelfCount: standaloneWorkingCount + allWorkingCams.length,
     snoozedShelfCount: standaloneSnoozedCount + allSnoozedCams.length,
-    settledShelfCountDelta: allSettledCams.length - coveredRenderedSettledCount,
+    settledShelfCountDelta: allSettledCams.length - coveredSettledCount,
   };
 }

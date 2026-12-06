@@ -4,11 +4,14 @@ import {
   type SideThreadOpenIntent,
 } from "@t3tools/client-runtime/side-thread";
 import type {
+  AssistantCitation,
   OrchestrationV2ThreadShell,
+  ResponseContextRecord,
   ScopedThreadRef,
   SideThreadOpenTarget,
 } from "@t3tools/contracts";
 
+import type { AssistantCitationSourceAnchor } from "./assistantTextSelection";
 import type { ToolCallDiffTarget } from "../diffPanelStore";
 import type { LinkedThreadTarget } from "@t3tools/client-runtime/linked-thread";
 import type { useNavigate } from "@tanstack/react-router";
@@ -32,6 +35,11 @@ export interface SideChatParentPanel {
   readonly hostRef: ScopedThreadRef;
   readonly openToolDiff: (target: ToolCallDiffTarget) => void;
   readonly runShellCommand: (command: string) => void;
+  readonly citeAssistantText?: (
+    citation: AssistantCitation,
+    sourceAnchor: AssistantCitationSourceAnchor,
+  ) => boolean;
+  readonly replyToResponse?: (response: ResponseContextRecord) => boolean;
 }
 
 /**

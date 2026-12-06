@@ -34,7 +34,7 @@ import { useIncrementalTimelineEntries } from "../hooks/useIncrementalTimelineEn
 import { useNowMinute } from "../hooks/useNowMinute";
 import { cn } from "../lib/utils";
 import { readLocalApi } from "../localApi";
-import { readThreadShell, useProject, useTimelineVisibleTurnItems } from "../state/entities";
+import { readThreadShell, useProject, useThreadVisibleTurnItems } from "../state/entities";
 import { useEnvironmentScopeDenied } from "../state/session";
 import type { ChatMessage } from "../types";
 import { deleteCamsWithUndo } from "./camsActions";
@@ -53,6 +53,7 @@ interface CamsSidebarRowProps {
   readonly cams: Cams;
   readonly active: boolean;
   readonly focusedThreadKey?: string | null | undefined;
+  readonly parentRowId?: string | undefined;
   readonly threadByKey: ReadonlyMap<string, EnvironmentThreadShell>;
   readonly timestampFormat?: TimestampFormat | undefined;
   readonly snoozeNow?: string | undefined;
@@ -158,7 +159,7 @@ function CamsSidebarChildRow({
   const [snoozeMenuOpenRaw, setSnoozeMenuOpen] = useState(false);
 
   const threadKey = scopedThreadKey(cam.threadRef);
-  const visibleTurnItems = useTimelineVisibleTurnItems(cam.threadRef);
+  const visibleTurnItems = useThreadVisibleTurnItems(cam.threadRef);
   const timelineEntries = useIncrementalTimelineEntries(threadKey, {
     visibleTurnItems,
     optimisticMessages: EMPTY_MESSAGES,
@@ -205,6 +206,9 @@ function CamsSidebarChildRow({
   const statusPill =
     rawStatusPill !== null && !isWorking && !isCompletedPill ? rawStatusPill : null;
 
+  const childRowId = `cams:${camsId}:${cam.id}`;
+  const groupRowId = `cams:${camsId}`;
+
   return (
     <li className="list-none">
       <div
@@ -229,6 +233,8 @@ function CamsSidebarChildRow({
       >
         <button
           type="button"
+          data-sidebar-row={childRowId}
+          data-sidebar-parent={groupRowId}
           aria-current={focused ? "page" : undefined}
           onClick={() => onOpen(camsId, cam.id)}
           className="flex min-w-0 flex-1 cursor-pointer flex-col gap-0.5 rounded-sm text-left outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
@@ -296,6 +302,7 @@ function CamsSidebarChildRow({
                         type="button"
                         variant="ghost-muted"
                         size="icon-micro"
+                        data-sidebar-action-for={childRowId}
                         aria-label={gt`Settle thread`}
                         onClick={(event) => {
                           event.preventDefault();
@@ -326,6 +333,7 @@ function CamsSidebarRow({
   cams,
   active,
   focusedThreadKey = null,
+  parentRowId,
   threadByKey,
   timestampFormat = "locale",
   snoozeNow,
@@ -412,6 +420,8 @@ function CamsSidebarRow({
     })();
   };
 
+  const groupRowId = `cams:${cams.id}`;
+
   return (
     <li className="list-none" data-cams-sidebar-group={cams.id}>
       <div
@@ -429,6 +439,7 @@ function CamsSidebarRow({
       >
         <button
           type="button"
+          data-sidebar-action-for={groupRowId}
           aria-label={cams.expanded ? gt`Collapse Cams` : gt`Expand Cams`}
           aria-expanded={cams.expanded}
           data-cams-sidebar-toggle={cams.id}
@@ -456,6 +467,8 @@ function CamsSidebarRow({
         ) : (
           <button
             type="button"
+            data-sidebar-row={groupRowId}
+            data-sidebar-parent={parentRowId}
             aria-current={active && !cams.expanded ? "page" : undefined}
             onClick={() => void openCam(cams.id)}
             onKeyDown={handleRowKeyDown}
@@ -504,6 +517,7 @@ export function CamsSidebarSection(props: {
   readonly rows: ReadonlyArray<Cams>;
   readonly openCamsId: string | null;
   readonly focusedThreadKey: string | null;
+  readonly parentRowId?: string | undefined;
   readonly showHeader?: boolean | undefined;
   readonly hasRemainingThreads?: boolean | undefined;
   readonly threadByKey: ReadonlyMap<string, EnvironmentThreadShell>;
@@ -538,6 +552,7 @@ export function CamsSidebarSection(props: {
           cams={entry}
           active={props.openCamsId === entry.id}
           focusedThreadKey={props.openCamsId === entry.id ? props.focusedThreadKey : null}
+          parentRowId={props.parentRowId}
           threadByKey={props.threadByKey}
           timestampFormat={props.timestampFormat}
           snoozeNow={props.snoozeNow}

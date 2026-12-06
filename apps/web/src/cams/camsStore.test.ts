@@ -4,10 +4,12 @@ import { beforeEach, describe, expect, it } from "vite-plus/test";
 
 import { CAM_COLORS, isCamColor } from "./camColors";
 import {
+  __resetCamsStorageWarningForTests,
   CAMS_SINGLE_DISSOLVE_MS,
   CAMS_SOFT_LIMIT,
   camsForThread,
   combineCamsStatus,
+  createSafeCamsStorage,
   firstThreadOf,
   useCamsStore,
 } from "./camsStore";
@@ -492,12 +494,60 @@ describe("camsStore", () => {
     expect(removed).toEqual([]);
     expect(useCamsStore.getState().cams[camsId]).toBeDefined();
 
-    // deleteCams + restoreCams preserves original order index.
+    // deleteCams + restoreCams preserves original order index and restarts singleton dissolve timer.
     const snapshot = useCamsStore.getState().cams[camsId]!;
     const other = store.createCams(refB, "Second", 3_000);
     store.deleteCams(camsId);
     expect(useCamsStore.getState().order).toEqual([other.camsId]);
-    store.restoreCams(snapshot, 0);
+    const restoredAt = 2_000 + CAMS_SINGLE_DISSOLVE_MS + 10_000;
+    store.restoreCams(snapshot, 0, restoredAt);
     expect(useCamsStore.getState().order).toEqual([camsId, other.camsId]);
+    expect(useCamsStore.getState().cams[camsId]?.singleSince).toBe(restoredAt);
+    // Restored singleton survives dissolveStale while the older untouched singleton dissolves.
+    expect(store.dissolveStale(restoredAt + 1_000)).toEqual([other.camsId]);
+    expect(useCamsStore.getState().cams[camsId]).toBeDefined();
+  });
+
+  it("rejects zero-width splits and round-trips valid resizes through persistence sanitization", async () => {
+    const store = useCamsStore.getState();
+    const { camsId, camId: camA } = store.createCams(refA, "Resize", 1_000);
+    store.addCam(camsId, { threadRef: refB, nextTo: camA, side: "right" }, 2_000);
+    const rootBefore = useCamsStore.getState().cams[camsId]!.root;
+    expect(rootBefore.kind).toBe("split");
+    if (rootBefore.kind !== "split") return;
+
+    // Zero or negative sizes are ignored so reload sanitization never discards the workspace.
+    store.setSplitSizes(camsId, rootBefore.id, [100, 0]);
+    expect(useCamsStore.getState().cams[camsId]!.root).toBe(rootBefore);
+
+    // Valid positive sizes persist and survive rehydration intact.
+    store.setSplitSizes(camsId, rootBefore.id, [30, 70]);
+    const resizedEntry = useCamsStore.getState().cams[camsId]!;
+    useCamsStore.persist.getOptions().storage?.setItem("t3code:cams:v1", {
+      state: { cams: { [camsId]: resizedEntry }, order: [camsId] },
+      version: 3,
+    });
+    await useCamsStore.persist.rehydrate();
+    expect(useCamsStore.getState().order).toEqual([camsId]);
+    const rehydratedRoot = useCamsStore.getState().cams[camsId]?.root;
+    expect(rehydratedRoot?.kind).toBe("split");
+    if (rehydratedRoot?.kind === "split") {
+      expect(rehydratedRoot.sizes).toEqual([30, 70]);
+    }
+  });
+
+  it("createSafeCamsStorage swallows quota errors without interrupting in-memory writes", () => {
+    __resetCamsStorageWarningForTests();
+    const throwingStorage = createSafeCamsStorage({
+      getItem: () => null,
+      setItem: () => {
+        throw new Error("QuotaExceededError");
+      },
+      removeItem: () => {
+        throw new Error("QuotaExceededError");
+      },
+    });
+    expect(() => throwingStorage.setItem("k", "v")).not.toThrow();
+    expect(() => throwingStorage.removeItem("k")).not.toThrow();
   });
 });
