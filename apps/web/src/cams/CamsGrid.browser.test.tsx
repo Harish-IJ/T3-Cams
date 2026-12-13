@@ -1,3 +1,4 @@
+/* oxlint-disable t3code/no-mock-soup-in-tests -- isolates CamsGrid layout tests from router and full ChatView */
 import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { type EnvironmentId, ProjectId, type ScopedThreadRef, ThreadId } from "@t3tools/contracts";
 import { describe, expect, it, vi } from "vite-plus/test";

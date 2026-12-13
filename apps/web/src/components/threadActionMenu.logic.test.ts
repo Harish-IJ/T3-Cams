@@ -1,11 +1,16 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { buildThreadActionMenuItems, type ThreadActionMenuState } from "./threadActionMenu.logic";
+import type { ContextMenuItem } from "@t3tools/contracts";
+
+import {
+  buildSidebarThreadMenuItems,
+  buildThreadActionMenuItems,
+  type ThreadActionMenuState,
+} from "./threadActionMenu.logic";
 
 const baseState: ThreadActionMenuState = {
   canOperate: true,
   branch: null,
-  projectFilter: null,
   isPinned: false,
   isSettled: false,
   autoSettleEnabled: true,
@@ -98,5 +103,52 @@ describe("buildThreadActionMenuItems", () => {
   it("omits Add to Cams when cams is undefined (e.g. mobile viewports)", () => {
     const items = buildThreadActionMenuItems({ ...baseState, cams: undefined });
     expect(items.find((item) => item.id === "cams-menu")).toBeUndefined();
+  });
+});
+
+describe("buildSidebarThreadMenuItems", () => {
+  it("keeps guest sharing, copying and triage open to read-only clients", () => {
+    const items = buildSidebarThreadMenuItems({
+      ...baseState,
+      canOperate: false,
+      canTriage: true,
+      grouped: false,
+      branch: "main",
+      canShareWithGuest: true,
+      canContinueElsewhere: true,
+      canMoveWorkspace: true,
+      confirmsDelete: true,
+    });
+    const disabled = (list: ReadonlyArray<ContextMenuItem>): string[] =>
+      list.flatMap((item) => [
+        ...(item.disabled ? [item.id] : []),
+        ...disabled(item.children ?? []),
+      ]);
+    expect(disabled(items)).toEqual([
+      "pin",
+      "rename",
+      "regenerate-title",
+      "organize",
+      "group",
+      "move-workspace",
+      "continue-elsewhere",
+      "archive",
+      "delete",
+    ]);
+  });
+
+  it("includes Add to Cams in the sidebar row menu and keeps it enabled on read-only clients", () => {
+    const items = buildSidebarThreadMenuItems({
+      ...baseState,
+      canOperate: false,
+      confirmsDelete: true,
+      cams: [{ id: "cams-1", name: "Cams 1" }],
+    });
+    const camsMenu = items.find((item) => item.id === "cams-menu");
+    expect(camsMenu?.disabled).toBeUndefined();
+    expect(camsMenu?.children).toEqual([
+      { id: "cams-add:cams-1", label: "Cams 1" },
+      { id: "cams-new", label: "New Cams", separatorBefore: true },
+    ]);
   });
 });
